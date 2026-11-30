@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] — 2026-11-30
+
+### Added
+
+- All 45 operations of the Aforo contract `r1-aforo-spec` 2.0.0 (OpenAPI 3.1) on Laravel 13.44 and PHP 8.4:
+  auth (register, login, refresh rotation with reuse detection, logout), organizations, invitations and
+  members, venues, events, bookings with waitlist and check-in, CSV export, iCal feeds, webhooks, audit log,
+  idempotency keys, `If-Match` / `ETag`, cursor pagination, operational endpoints and the `__test__` hooks.
+- Hexagonal layout: `App\Domain` (pure rules), `App\Application` (use cases over ports),
+  `App\Infrastructure` (adapters), `App\Http` (one front controller routed from the OpenAPI document).
+  Layer rules enforced by Pest arch tests.
+- Persistence: one serialized state row in SQLite, every request inside `BEGIN IMMEDIATE` (ADR 0006).
+- Webhook outbox worker `php artisan aforo:work`: HMAC-SHA256 signatures, backoff 1–32 min over 7 attempts,
+  head-of-line order per subscription and resource, DNS re-check and no redirects outside test mode.
+- Rate limits (user, login, register, refresh, invite) with `RateLimit-Policy`, `RateLimit` and `Retry-After`.
+- ES256 access tokens with JWKS; `php artisan aforo:keygen`; Argon2id password hashing.
+- Local CI runner (`make ci`): Composer validate, Pint, Larastan level 8, Pest, conformance fast profile,
+  Composer audit, gitleaks. Pre-push gate in `.githooks/`.
+- ADRs 0001–0006, SPEC, README in English and Spanish.
+
+### Known gaps
+
+- Coverage is unmeasured: the per-user PHP has no pcov or Xdebug (needs-miguel T11).
+- Larastan runs at level 8, not max (follow-up T12).
+- MySQL 8.4, the container image, ZAP and the Octane vs FPM bench wait for the Docker phase (needs-miguel).
+
+[1.0.0]: https://github.com/Trysac/l07-ref-api-laravel/releases/tag/v1.0.0

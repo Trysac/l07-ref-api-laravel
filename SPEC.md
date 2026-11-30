@@ -23,8 +23,8 @@ running locally without Docker (protocol §3.0), with a MySQL 8.4 design kept fo
   (enforced by `pest-plugin-arch`).
 - `app/Application/*` use cases (Actions): one class per command (`CreateBooking`, `CancelBooking`, `PublishEvent`…),
   depending on ports (`Clock`, `IdGenerator`, `TokenSigner`, `PasswordHasher`, `WebhookTransport`, `Outbox`).
-- `app/Infrastructure/*` adapters: Eloquent repositories, `FixedClock`/`SystemClock`, ES256 JWT (`firebase/php-jwt`),
-  argon2id hasher, HTTP webhook transport (Laravel `Http`), database queue for outbox dispatch.
+- `app/Infrastructure/*` adapters: snapshot repository (ADR 0006), `AppClock`, ES256 JWT (`firebase/php-jwt`),
+  argon2id hasher, Guzzle webhook transport, `aforo:work` outbox worker.
 - `app/Http/*` controllers, Form Requests, API Resources, middleware (`RequestId`, `TraceContext`, `Authenticate`,
   `TenantScope`, `IdempotencyKey`, `IfMatch`, `RateLimit`, `Locale`), exception renderer → problem+json.
 
@@ -36,7 +36,9 @@ running locally without Docker (protocol §3.0), with a MySQL 8.4 design kept fo
 - RN-02 uniqueness (ADR 0002): MySQL generated column `active_key` + unique index; SQLite partial unique index
   `WHERE status IN ('confirmed','waitlisted')`. Same migration, driver branch.
 - Ids: UUIDv7 (`Str::uuid7()`), timestamps UTC RFC 3339 with `Z` on the wire.
-- Outbox: row written in the same transaction as the mutation; `aforo:dispatch-outbox` (queue `database`) sends
+- Amended by ADR 0006: local-lite keeps all state in one SQLite snapshot row under `BEGIN IMMEDIATE`; the MySQL
+  design below remains the target for a later slice.
+- Outbox: row written in the same transaction as the mutation; `aforo:work` (ADR 0006) sends
   signed deliveries `Aforo-Signature: t=<unix>,v1=<hex hmac-sha256>`; backoff 60,120,240,480,960,1920 s.
 
 ## 5. Security

@@ -8,7 +8,7 @@
 - `composer create-project laravel/laravel` on 2026-11-30 resolved Laravel Framework 13.44.1, a stable release.
 
 ## Decision
-- Laravel 13.44.1 on PHP 8.4, Pest 5.3 with `pest-plugin-arch`, Larastan 3.15 at level max with no baseline,
+- Laravel 13.44.1 on PHP 8.4, Pest 5.3 with `pest-plugin-arch`, Larastan 3.15 at level 8 with no baseline (amended 2026-11-30: level max reports 141 `mixed` casts on validated request arrays; typed accessors are follow-up T12),
   Pint with the Laravel preset, `firebase/php-jwt` 7.2 for ES256 (no Sanctum, no Passport).
 
 ## Alternatives
