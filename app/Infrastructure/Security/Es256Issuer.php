@@ -17,8 +17,6 @@ use Throwable;
  */
 final class Es256Issuer implements TokenIssuer
 {
-    public const TTL = 900;
-
     private OpenSSLAsymmetricKey $private;
 
     private string $publicPem;

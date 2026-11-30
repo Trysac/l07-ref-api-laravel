@@ -7,6 +7,7 @@ namespace App\Application\Operations;
 use App\Application\Errors\ProblemError;
 use App\Application\Model\RefreshToken;
 use App\Application\Model\User;
+use App\Application\Ports\TokenIssuer;
 use App\Application\Request\Body;
 use App\Application\Request\Context;
 use App\Application\Request\Reply;
@@ -112,7 +113,7 @@ trait AuthOperations
             'accessToken' => $this->issuer->issue($user->id, $now),
             'refreshToken' => $token,
             'tokenType' => 'Bearer',
-            'expiresIn' => 900,
+            'expiresIn' => TokenIssuer::TTL,
             'user' => Views::user($user),
         ];
     }
