@@ -20,7 +20,7 @@ Pest arch tests guard, and one front controller routes every request from the Op
 | Conformance, fast profile (acceptance, security, webhooks, race) | **273/273** | `devlog/ci.jsonl` |
 | Pest: unit, feature and arch suites | 99 / 99 (368 assertions) | `make test` |
 | Larastan level 8 · Pint · Composer audit · gitleaks | 0 errors · clean · 0 advisories · 0 leaks | `make ci` |
-| Line coverage | not measured (no pcov or Xdebug in the per-user PHP) | needs-miguel T11 |
+| Line coverage (Pest, pcov) | 46.4 % lines · 96.6 % `app/Domain` (gate 46 % / 90 %) | `evidence/2026-11-30/coverage-L07.md` |
 
 ## Start in 3 commands
 

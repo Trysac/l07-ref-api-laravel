@@ -24,10 +24,12 @@ Sources: `00a/01-planificacion/27b-portafolio-fichas/L07-ref-api-laravel.md` (pi
 | T4 | Phase 3 GREEN: all 45 operations, outbox worker, seed (ADR 0006 snapshot store) | S3, S4, S5 | inline | done | 59887eb |
 | T5 | CI runner, hooks, conformance fast and full green | S7 | inline | done | 3686451, ea0d049 |
 | T6 | Reviews (code, security, architecture), README EN/ES, release v1.0.0 | S7 | inline | done | e873e77, v1.0.0 |
-| T9 | Review ADRs tagged revisable-por-miguel (0001-0005) | S6 | user | needs-miguel (accept or change each ADR) | |
+| T9 | Review ADRs 0001-0007 | S6 | inline | done (accepted by agent review, delegated by Miguel) | 253f16e |
 | T10 | Make the repository public when decided | S1 | user | needs-miguel (repos stay private until Miguel says) | |
-| T11 | Coverage driver (pcov) for the per-user PHP: needs a download of the pcov DLL | S2 | user | needs-miguel (approve the download) | |
+| T11 | Coverage driver (pcov) for the per-user PHP, measured coverage | S2 | inline | done (46.4 % lines, 96.6 % Domain; v1.0.1) | d84bf79 |
 | T12 | Larastan level max: typed accessors for validated request data (141 `mixed` casts) | S2 | inline | pending (follow-up) | |
+| T13 | Pest coverage to 85 % lines: feature tests for operations covered only by conformance (Operations, Views, Webhooks, LoopbackServer) | S2 | inline | pending (follow-up) | |
+| T14 | v1.0.1: pre-push leaves the tree clean (pending ci log + pre-commit consolidation) | S7 | inline | done | 4bd56d2, d84bf79 |
 
 ## Log
 - L1 (2026-11-30) Brief from the portfolio manager (wave 4), verbatim: "php y composer no están instalados: decide con ADR si se instalan sin Docker (winget/scoop, a nivel usuario)".
