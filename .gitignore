@@ -41,3 +41,5 @@ Thumbs.db
 evidence/local/
 *.sqlite
 *.sqlite-*
+devlog/ci.pending.jsonl
+.atl/

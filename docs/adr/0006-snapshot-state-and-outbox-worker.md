@@ -1,6 +1,6 @@
 # ADR-0006: One serialized SQLite snapshot, `aforo:work` outbox worker, Guzzle transport
 
-- Status: accepted (revisable-por-miguel); amends ADR 0001 and ADR 0002 for the local-lite runtime
+- Status: Aceptado (accepted); amends ADR 0001 and ADR 0002 for the local-lite runtime
 - Date: 2026-11-30
 
 ## Context
@@ -27,3 +27,7 @@
 - + Linearizable writes; RN-04 holds for the 300-client race by construction.
 - − Every request rewrites the snapshot: throughput is bounded by snapshot size (fine for the reference data set).
 - − MySQL design stays on paper until a follow-up slice (needs-miguel decision).
+
+## Review
+- Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
+- Checked: `aforo_snapshot` single row, `unserialize` with an allowlist, Guzzle with `allow_redirects: false` and 10 s timeouts, `GlobalUrlPolicy` re-resolution. Throughput limit accepted for the reference data set.

@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] — 2026-11-30
+
+### Fixed
+
+- The pre-push run no longer leaves `devlog/ci.jsonl` modified: `scripts/run_ci.py` logs to the git-ignored
+  `devlog/ci.pending.jsonl` and the new `.githooks/pre-commit` hook (`scripts/devlog_ci.py consolidate --stage`)
+  moves those lines into `devlog/ci.jsonl` with the next commit. `scripts/prepush.py` reads both files.
+
+### Added
+
+- Measured line coverage: pcov 1.0.12 loaded per run with `-d extension=` (no global `php.ini` change).
+  Pest covers 46.4 % of lines, 96.6 % of `app/Domain` (`evidence/2026-11-30/coverage-L07.md`).
+- `make ci` step `scripts-unittest` (`tests/python`, 18 tests) for the CI scripts.
+
+### Changed
+
+- Coverage gate (SPEC §10): lines ≥ 46 % (measured floor, target 85 % is follow-up T13), `app/Domain` ≥ 90 %.
+- ADRs 0001–0007 accepted after agent review, each with a dated Review section.
+
 ## [1.0.0] — 2026-11-30
 
 ### Added

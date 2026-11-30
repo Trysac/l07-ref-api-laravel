@@ -8,10 +8,10 @@ building each stack. All numbers are measured; estimates carry `"estimated": tru
 | `sessions.jsonl` | work session (usage snapshot from the Claude app `get_usage` at open and close) |
 | `errors.jsonl` | error, failure or rework that cost time |
 | `phases.jsonl` | phase closed (1 spec, 2 red, 3 green, 4 close) |
-| `ci.jsonl` | local validation run, appended automatically by `scripts/run_ci.py` |
+| `ci.jsonl` | local validation run: `scripts/run_ci.py` writes the git-ignored `ci.pending.jsonl`, the pre-commit hook moves it here |
 | `journal.md` | day: what was done, what failed, what was learned, decisions (links ADRs) |
 
 Regenerate the report (`docs/development-report.md`): `python scripts/devlog_report.py` (or `make report`).
 
-The pre-push hook (`scripts/prepush.py`) skips the rerun only when the last `ci` line is green for an
+The pre-push hook (`scripts/prepush.py`) skips the rerun only when the last `ci` run (committed, then pending) is green for an
 ancestor commit and every change since then is under `devlog/`.

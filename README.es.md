@@ -21,7 +21,7 @@ enruta cada petición a partir del documento OpenAPI.
 | Conformidad, perfil rápido (aceptación, seguridad, webhooks, carrera) | **273/273** | `devlog/ci.jsonl` |
 | Pest: suites unitaria, de funcionalidad y de arquitectura | 99 / 99 (368 aserciones) | `make test` |
 | Larastan nivel 8 · Pint · Composer audit · gitleaks | 0 errores · limpio · 0 avisos · 0 fugas | `make ci` |
-| Cobertura de líneas | sin medir (el PHP por usuario no tiene pcov ni Xdebug) | needs-miguel T11 |
+| Cobertura de líneas (Pest, pcov) | 46,4 % líneas · 96,6 % `app/Domain` (umbral 46 % / 90 %) | `evidence/2026-11-30/coverage-L07.md` |
 
 ## Arranque en 3 comandos
 
