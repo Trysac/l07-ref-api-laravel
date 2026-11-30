@@ -21,12 +21,24 @@ All notable changes to this project are documented here. The format follows
 - ES256 access tokens with JWKS; `php artisan aforo:keygen`; Argon2id password hashing.
 - Local CI runner (`make ci`): Composer validate, Pint, Larastan level 8, Pest, conformance fast profile,
   Composer audit, gitleaks. Pre-push gate in `.githooks/`.
-- ADRs 0001–0006, SPEC, README in English and Spanish.
+- Loopback server `php artisan aforo:serve` (ADR 0007): every method reaches the kernel, so unknown
+  methods such as `QUERY` get the contract's 405 instead of `php -S`'s 501.
+- ADRs 0001–0007, SPEC, README in English and Spanish, reviews in `docs/reviews/README.md`.
+
+### Security
+
+- Snapshot `unserialize()` restricted to an allowlist of state classes.
+- Webhook targets: checked addresses pinned with `CURLOPT_RESOLVE` (no DNS rebinding), NAT64 and
+  IPv4 documentation and 6to4 relay ranges denied, receiver responses streamed and discarded.
+- The webhook secret-box key is derived from `AFORO_WEBHOOK_SECRET_KEY` and never stored in the snapshot.
+- `aforo:work` returns deliveries a crashed worker left in flight to the queue at start.
+- `/__test__` gated on the exact path as well as its sub-paths.
 
 ### Known gaps
 
 - Coverage is unmeasured: the per-user PHP has no pcov or Xdebug (needs-miguel T11).
 - Larastan runs at level 8, not max (follow-up T12).
-- MySQL 8.4, the container image, ZAP and the Octane vs FPM bench wait for the Docker phase (needs-miguel).
+- MySQL 8.4, the container image, ZAP, the Octane vs FPM bench, the MySQL race profile and bounded state
+  (TTL expiry) wait for the Docker phase (needs-miguel, D1–D7).
 
 [1.0.0]: https://github.com/Trysac/l07-ref-api-laravel/releases/tag/v1.0.0
