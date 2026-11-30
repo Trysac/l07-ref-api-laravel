@@ -20,12 +20,15 @@ Sources: `00a/01-planificacion/27b-portafolio-fichas/L07-ref-api-laravel.md` (pi
 |---|---|---|---|---|---|
 | T1 | Toolchain per user, keystone, Laravel skeleton | S1, S2 | inline | done | 3114f7a, ef0241f |
 | T2 | Phase 1: SPEC, ADRs 0001-0005, tracking | S6, S7 | inline | done | |
-| T3 | Phase 2 RED: Pest tests and failing conformance | S2 | inline | pending | |
-| T4 | Phase 3 GREEN: all 45 operations, outbox worker, seed | S3, S4, S5 | inline | pending | |
-| T5 | CI runner, hooks, conformance fast and full green | S7 | inline | pending | |
-| T6 | Reviews (code, security, architecture), README EN/ES, release v1.0.0 | S7 | inline | pending | |
+| T3 | Phase 2 RED: Pest tests and failing conformance | S2 | inline | done | 45ee6df |
+| T4 | Phase 3 GREEN: all 45 operations, outbox worker, seed (ADR 0006 snapshot store) | S3, S4, S5 | inline | done | 59887eb |
+| T5 | CI runner, hooks, conformance fast and full green | S7 | inline | done | 3686451, ea0d049 |
+| T6 | Reviews (code, security, architecture), README EN/ES, release v1.0.0 | S7 | inline | done | e873e77, v1.0.0 |
 | T9 | Review ADRs tagged revisable-por-miguel (0001-0005) | S6 | user | needs-miguel (accept or change each ADR) | |
 | T10 | Make the repository public when decided | S1 | user | needs-miguel (repos stay private until Miguel says) | |
+| T11 | Coverage driver (pcov) for the per-user PHP: needs a download of the pcov DLL | S2 | user | needs-miguel (approve the download) | |
+| T12 | Larastan level max: typed accessors for validated request data (141 `mixed` casts) | S2 | inline | pending (follow-up) | |
 
 ## Log
 - L1 (2026-11-30) Brief from the portfolio manager (wave 4), verbatim: "php y composer no están instalados: decide con ADR si se instalan sin Docker (winget/scoop, a nivel usuario)".
+- L2 (2026-11-30) GREEN: 99/99 Pest; Windows PHP has no openssl.cnf, so key generation uses `resources/openssl/openssl.cnf`. State kept as one SQLite snapshot (ADR 0006). Larastan pinned at level 8 (ADR 0005 amended).

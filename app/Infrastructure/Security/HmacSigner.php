@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Security;
 
+use App\Application\Ports\Signer;
+
 /**
  * HMAC-SHA256 signed opaque strings (cursors, calendar tokens): `b64url(payload).b64url(mac)`.
  */
-final readonly class HmacSigner
+final readonly class HmacSigner implements Signer
 {
     public function __construct(private string $key) {}
 

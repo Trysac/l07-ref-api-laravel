@@ -1,9 +1,9 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "trysac/l07-ref-api-laravel",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "Aforo booking API (contract 2.0.0) on Laravel 13 and SQLite, reference implementation L07.",
+    "keywords": ["laravel", "api", "aforo", "booking", "openapi"],
     "license": "MIT",
     "require": {
         "php": "^8.3",

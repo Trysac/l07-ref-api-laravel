@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Ids;
 
+use App\Application\Ports\IdGenerator;
 use Closure;
 
 /**
@@ -12,7 +13,7 @@ use Closure;
  * The 48-bit millisecond stamp and the 12-bit counter form one 60-bit sequence value that
  * never goes backwards, even when the clock does.
  */
-final class Uuid7Generator
+final class Uuid7Generator implements IdGenerator
 {
     private Closure $millis;
 

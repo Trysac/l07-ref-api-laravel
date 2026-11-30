@@ -1,0 +1,25 @@
+# Aforo implementation manifest (schema r1-impl.v1, r1-aforo-spec contract/schemas/r1-impl.v1.json).
+schema: r1-impl.v1
+id: L07
+repo: l07-ref-api-laravel
+kind: api
+conformsTo: 2.x
+stack:
+  language: { name: php, version: "8.4.28" }
+  framework: { name: laravel, version: "13.44.1" }
+  libraries:
+    - { name: firebase/php-jwt, version: "7.2.2" }
+    - { name: guzzlehttp/guzzle, version: "8.6.0" }
+    - { name: pestphp/pest, version: "5.3.7" }
+    - { name: larastan/larastan, version: "3.15.0" }
+database: { name: sqlite, version: "3.54.1" } # local-lite runtime; MySQL 8.4 design is docker-phase (ADR 0001)
+concurrencyStrategy:
+  name: single-writer-snapshot
+  adr: docs/adr/0006-snapshot-state-and-outbox-worker.md
+  notes: "every request and outbox step is one BEGIN IMMEDIATE transaction over one serialized state row, so read-decide-write is linearizable; busy_timeout 30000 ms"
+commands:
+  up: make up
+  seed: make seed
+  test: make test
+  conformance: make e2e
+port: 20780 # make up and the suite (block 20700-20799)

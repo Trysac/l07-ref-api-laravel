@@ -56,6 +56,18 @@ final class RateLimiter
         return new RateLimitDecision($allowed, $remaining, $reset, $headers);
     }
 
+    /** @return array<string, array{0: float, 1: int}> */
+    public function windows(): array
+    {
+        return $this->windows;
+    }
+
+    /** @param  array<string, array{0: float, 1: int}>  $windows */
+    public function restore(array $windows): void
+    {
+        $this->windows = $windows;
+    }
+
     public function clear(): void
     {
         $this->windows = [];

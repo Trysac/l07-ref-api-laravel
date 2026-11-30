@@ -1,0 +1,44 @@
+# Manifest for the Portfolio Hub (doc 06 §6.1, mesh block §6 bis).
+schemaVersion: 1
+id: l07-ref-api-laravel
+title: Aforo API · Laravel
+tagline: A Laravel 13 booking API with a hexagonal core that never sells a seat it does not have
+type: application
+domains: [api-design, concurrency, reference-architecture]
+status: prototype
+featured: false
+period: { start: '2026-11', end: null }
+role: Architect and sole engineer
+stack: [php, laravel, sqlite, pest, larastan]
+links:
+  repo: https://github.com/Trysac/l07-ref-api-laravel
+  demo: null
+  video: null
+  caseStudy: hub
+problem: 'Laravel apps tend to put business rules in Eloquent models and controllers; the question is whether a framework-free core stays fast to test and correct under concurrency.'
+outcomes:
+  - 'All 45 operations of the Aforo contract 2.0.0 behind one front controller driven by the OpenAPI document.'
+  - 'Domain and application layers free of Laravel, enforced by Pest arch tests; 99 Pest tests green.'
+  - 'Every request is one BEGIN IMMEDIATE transaction over one SQLite state row: linearizable writes without Docker.'
+evidence: []
+highlights: [hexagonal-architecture, contract-first, immediate-transactions, conformance-suite]
+visibility: public # the target once Miguel publishes it; the repository is private until then
+draft: true
+commercial:
+  name: Aforo API Laravel
+  nameValidated: false
+  elevatorPitch: 'A Laravel 13 implementation of the Aforo contract with a framework-free core, checked by the shared conformance suite.'
+  proofs:
+    - 'Pest unit, feature and arch suites'
+    - 'Aforo conformance suite (fast profile in make ci)'
+  audience: 'Laravel teams and agencies; buyers of small SaaS businesses running PHP'
+  differentiator: 'Keeps Laravel at the edge: the booking rules run and test without the framework'
+  hook: 'Can a Laravel API keep its rules out of Eloquent and still pass a 300-user stampede?'
+  keywords: [laravel, php, hexagonal, sqlite, conformance]
+mesh:
+  provides: [aforo-api-laravel]
+  consumes: [aforo-contract, aforo-conformance-suite]
+  keys: []
+  resources: []
+  tech: auto
+  related: [r1-aforo-spec, l08-ref-api-rails]

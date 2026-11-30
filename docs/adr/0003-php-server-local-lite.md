@@ -1,6 +1,6 @@
 # ADR-0003: PHP built-in server for local-lite; Octane vs FPM measured in the docker phase
 
-- Status: accepted (revisable-por-miguel)
+- Status: accepted (revisable-por-miguel); server amended by ADR 0007
 - Date: 2026-11-30
 
 ## Context
@@ -9,7 +9,7 @@
 - The conformance suite needs an HTTP server on 127.0.0.1 and a webhook dispatcher running beside it.
 
 ## Decision
-- local-lite serves `public/index.php` with `php -S 127.0.0.1:<port>` (one worker) and runs the outbox
+- local-lite serves the API with `php artisan aforo:serve` on 127.0.0.1 (one worker; ADR 0007 replaced `php -S`) and runs the outbox
   dispatcher as a second process (`php artisan aforo:work`). `scripts/conformance.py` starts and stops both.
 - Octane/FrankenPHP versus FPM + nginx is docker-phase D4 (`needs-miguel`).
 

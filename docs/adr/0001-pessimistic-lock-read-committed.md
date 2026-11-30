@@ -1,6 +1,6 @@
 # ADR-0001: Pessimistic event lock at READ COMMITTED (MySQL); IMMEDIATE transactions on SQLite
 
-- Status: accepted (revisable-por-miguel)
+- Status: accepted (revisable-por-miguel); superseded for local-lite by ADR 0006, MySQL design kept for docker phase D2
 - Date: 2026-11-30
 
 ## Context
@@ -13,7 +13,7 @@
   runs `DB::transaction($fn, 3)` and the booking path reads the event with `lockForUpdate()` before counting.
 - On SQLite the same call opens `BEGIN IMMEDIATE` (Laravel's SQLite connector configured with
   `transaction_mode: IMMEDIATE`), so the write lock is held from the first statement and no lost update is
-  possible; `busy_timeout` 10 s. `lockForUpdate()` is a no-op on SQLite, so the code path is identical.
+  possible; `busy_timeout` 10 s (as built under ADR 0006: 30 s on the snapshot connection). `lockForUpdate()` is a no-op on SQLite, so the code path is identical.
 - MySQL-only tests (deadlock retry, gap-lock absence) are tagged `requires-docker` (odd/tasks/docker-phase.md D2).
 
 ## Alternatives
@@ -24,4 +24,6 @@
 ## Consequences
 - + One code path for both drivers; the invariant holds by construction.
 - − SQLite serialises all writers; throughput is bounded by one writer (measured in the race evidence).
+- Amended by ADR 0006: `Tx::run()` was not built; local-lite runs every request and worker step in
+  `SnapshotRepository::transaction()` under `BEGIN IMMEDIATE`.
 - Revisit when: Docker is authorised and MySQL numbers exist (docker-phase D2, D4).

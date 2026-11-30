@@ -17,3 +17,5 @@ Runner: `docker compose up -d --wait && make e2e`
 | D3 | OWASP ZAP API scan against the compose stack (0 High) | S1 | inline | needs-miguel (autorizar Docker; RAM estimada: 2 GB) | |
 | D4 | Octane (FrankenPHP) vs FPM + nginx bench: R1 fixed k6 profile, RSS, p99, max RPS | S1, S2 | inline | needs-miguel (autorizar Docker; RAM estimada: 2.5 GB) | |
 | D5 | Jaeger OTel exporter and the `vhs` recording of `docker compose up` | S1 | inline | needs-miguel (autorizar Docker; RAM estimada: 1 GB) | |
+| D6 | k6 race profile (300 clients, 50 seats) against MySQL 8.4: exact invariants, deadlock retries in `/metrics` | S1, S2 | inline | needs-miguel (autorizar Docker; RAM estimada: 2 GB) | |
+| D7 | Bounded state: expire idempotency records, refresh tokens, limiter windows and audit by TTL (MySQL rows with TTL indexes; review A3/S6) | S1 | inline | needs-miguel (autorizar Docker; RAM estimada: 1 GB) | |

@@ -1,0 +1,9 @@
+# Minimal OpenSSL configuration for key generation on hosts without one (Windows PHP builds).
+openssl_conf = default_conf
+
+[default_conf]
+
+[req]
+distinguished_name = req_dn
+
+[req_dn]
