@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Application\Metrics;
+use App\Application\Model;
+use App\Application\Store;
 use Closure;
+use DateTimeImmutable;
 use PDO;
 use RuntimeException;
+use stdClass;
 use Throwable;
 
 /**
@@ -17,6 +22,28 @@ use Throwable;
  */
 final class SnapshotRepository
 {
+    /** Every class a snapshot may hold; anything else decodes inert (no gadget chains). */
+    private const ALLOWED = [
+        AppState::class,
+        Store::class,
+        Metrics::class,
+        Model\AuditEntry::class,
+        Model\Booking::class,
+        Model\CalendarToken::class,
+        Model\Delivery::class,
+        Model\Event::class,
+        Model\IdempotencyRecord::class,
+        Model\Invitation::class,
+        Model\Membership::class,
+        Model\Organization::class,
+        Model\RefreshToken::class,
+        Model\User::class,
+        Model\Venue::class,
+        Model\WebhookSubscription::class,
+        DateTimeImmutable::class,
+        stdClass::class,
+    ];
+
     private static ?string $memory = null;
 
     private ?PDO $pdo = null;
@@ -101,7 +128,7 @@ final class SnapshotRepository
         if ($raw === null || $raw === '') {
             return null;
         }
-        $state = unserialize($raw);
+        $state = unserialize($raw, ['allowed_classes' => self::ALLOWED]);
 
         return $state instanceof AppState ? $state : throw new RuntimeException('The stored snapshot is not an Aforo state.');
     }

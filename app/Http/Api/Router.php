@@ -46,7 +46,7 @@ final class Router
     /** The test-mode routes (spec §5) live under `/__test__/`. */
     public static function isTestPath(string $path): bool
     {
-        return str_starts_with($path, '/__test__/');
+        return $path === '/__test__' || str_starts_with($path, '/__test__/');
     }
 
     /**

@@ -17,20 +17,37 @@ final readonly class GlobalUrlPolicy implements UrlPolicy
 
     public function allowed(string $url): bool
     {
+        return $this->pin($url) !== null;
+    }
+
+    /**
+     * The addresses the sender must connect to, so the checked addresses are the ones used
+     * (no DNS rebinding between check and connect). Null when the URL is not allowed; an empty
+     * list in test mode, where the sender resolves normally.
+     *
+     * @return null|list<string>
+     */
+    public function pin(string $url): ?array
+    {
         $parts = parse_url($url);
         if (! is_array($parts) || ! isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
-            return false;
+            return null;
         }
         $scheme = strtolower($parts['scheme']);
         if ($this->testMode) {
-            return in_array($scheme, ['http', 'https'], true);
+            return in_array($scheme, ['http', 'https'], true) ? [] : null;
         }
         if ($scheme !== 'https') {
-            return false;
+            return null;
         }
         $addresses = $this->addresses(trim($parts['host'], '[]'));
+        foreach ($addresses as $ip) {
+            if (! self::isGlobal($ip)) {
+                return null;
+            }
+        }
 
-        return $addresses !== [] && array_reduce($addresses, static fn (bool $ok, string $ip): bool => $ok && self::isGlobal($ip), true);
+        return $addresses === [] ? null : $addresses;
     }
 
     public static function isGlobal(string $ip): bool
@@ -53,7 +70,8 @@ final readonly class GlobalUrlPolicy implements UrlPolicy
         if ($first === 0xFF || ($first & 0xFE) === 0xFC || ($first === 0xFE && (ord($packed[1]) & 0xC0) === 0x80)) {
             return false;
         }
-        if (str_starts_with($packed, str_repeat("\0", 10)."\xff\xff")) {
+        // IPv4-mapped (::ffff:0:0/96) and NAT64 (64:ff9b::/96) addresses embed an IPv4 address.
+        if (str_starts_with($packed, str_repeat("\0", 10)."\xff\xff") || str_starts_with($packed, "\x00\x64\xff\x9b".str_repeat("\0", 8))) {
             return self::isGlobal((string) inet_ntop(substr($packed, 12)));
         }
 

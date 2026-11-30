@@ -84,7 +84,8 @@ final class OutboxWorker
     /** @param  array{id: string, url: string, secret: string, body: string, type: string}  $job */
     private function send(array $job): ?int
     {
-        if (! (new GlobalUrlPolicy($this->runtime->testMode))->allowed($job['url'])) {
+        $pin = (new GlobalUrlPolicy($this->runtime->testMode))->pin($job['url']);
+        if ($pin === null) {
             return null;
         }
         $timestamp = time();
@@ -98,10 +99,28 @@ final class OutboxWorker
                     'Aforo-Signature' => "t={$timestamp},v1={$signature}",
                 ],
                 'body' => $job['body'],
-            ])->getStatusCode();
+            ] + self::resolveOption($job['url'], $pin))->getStatusCode();
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Connects to the addresses the policy checked instead of resolving the host again.
+     *
+     * @param  list<string>  $pin
+     * @return array<string, mixed>
+     */
+    private static function resolveOption(string $url, array $pin): array
+    {
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        if ($pin === [] || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) !== false || ! defined('CURLOPT_RESOLVE')) {
+            return [];
+        }
+        $port = parse_url($url, PHP_URL_PORT) ?? 443;
+        $ips = implode(',', array_map(static fn (string $ip): string => str_contains($ip, ':') ? '['.$ip.']' : $ip, $pin));
+
+        return ['curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$ips}"]]];
     }
 
     private function record(Aforo $aforo, string $id, ?int $status): null
