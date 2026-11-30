@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-![conformance](https://img.shields.io/badge/aforo%20conformance%20fast-__CONF__-brightgreen)
+![conformance](https://img.shields.io/badge/aforo%20conformance%20fast-273%2F273-brightgreen)
 ![php](https://img.shields.io/badge/php-8.4-777bb4)
 ![laravel](https://img.shields.io/badge/laravel-13.44-ff2d20)
 ![license](https://img.shields.io/badge/license-MIT-blue)
@@ -18,7 +18,7 @@ enruta cada petición a partir del documento OpenAPI.
 
 | Comprobación | Resultado | Evidencia |
 |---|---|---|
-| Conformidad, perfil rápido (aceptación, seguridad, webhooks, carrera) | **__CONF__** | `devlog/ci.jsonl` |
+| Conformidad, perfil rápido (aceptación, seguridad, webhooks, carrera) | **273/273** | `devlog/ci.jsonl` |
 | Pest: suites unitaria, de funcionalidad y de arquitectura | 99 / 99 (368 aserciones) | `make test` |
 | Larastan nivel 8 · Pint · Composer audit · gitleaks | 0 errores · limpio · 0 avisos · 0 fugas | `make ci` |
 | Cobertura de líneas | sin medir (el PHP por usuario no tiene pcov ni Xdebug) | needs-miguel T11 |
@@ -56,7 +56,8 @@ flowchart LR
 
 - `app/Domain` es PHP puro con tipos estrictos; `app/Application` solo depende de puertos
   (`Clock`, `IdGenerator`, `TokenIssuer`, `PasswordHasher`, `UrlPolicy`, ...). Los tests de
-  arquitectura de Pest rompen el build si alguno importa Laravel, Firebase o la capa HTTP.
+  arquitectura de Pest rompen el build si `app/Domain` usa Illuminate, Laravel o Firebase, o si
+  `app/Application` usa la capa HTTP, `app/Infrastructure`, `Illuminate\Http` o facades.
 - Cada petición y cada paso del outbox es una transacción `BEGIN IMMEDIATE` sobre una sola fila de
   estado serializada, así que leer-decidir-escribir es linealizable y la carrera de 300 clientes se
   cumple por construcción ([ADR 0006](docs/adr/0006-snapshot-state-and-outbox-worker.md)). El diseño

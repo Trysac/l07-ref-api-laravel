@@ -2,7 +2,7 @@
 
 [Español](README.es.md)
 
-![conformance](https://img.shields.io/badge/aforo%20conformance%20fast-__CONF__-brightgreen)
+![conformance](https://img.shields.io/badge/aforo%20conformance%20fast-273%2F273-brightgreen)
 ![php](https://img.shields.io/badge/php-8.4-777bb4)
 ![laravel](https://img.shields.io/badge/laravel-13.44-ff2d20)
 ![license](https://img.shields.io/badge/license-MIT-blue)
@@ -17,7 +17,7 @@ Pest arch tests guard, and one front controller routes every request from the Op
 
 | Check | Result | Evidence |
 |---|---|---|
-| Conformance, fast profile (acceptance, security, webhooks, race) | **__CONF__** | `devlog/ci.jsonl` |
+| Conformance, fast profile (acceptance, security, webhooks, race) | **273/273** | `devlog/ci.jsonl` |
 | Pest: unit, feature and arch suites | 99 / 99 (368 assertions) | `make test` |
 | Larastan level 8 · Pint · Composer audit · gitleaks | 0 errors · clean · 0 advisories · 0 leaks | `make ci` |
 | Line coverage | not measured (no pcov or Xdebug in the per-user PHP) | needs-miguel T11 |
@@ -55,7 +55,8 @@ flowchart LR
 
 - `app/Domain` is pure PHP with strict types; `app/Application` depends only on ports
   (`Clock`, `IdGenerator`, `TokenIssuer`, `PasswordHasher`, `UrlPolicy`, ...). Pest arch tests fail
-  the build if either imports Laravel, Firebase or the HTTP layer.
+  the build if `app/Domain` uses Illuminate, Laravel or Firebase, or if `app/Application` uses the HTTP layer,
+  `app/Infrastructure`, `Illuminate\Http` or facades.
 - Every request and every outbox step is one `BEGIN IMMEDIATE` transaction over one serialized
   state row, so read-decide-write is linearizable and the 300-client race holds by construction
   ([ADR 0006](docs/adr/0006-snapshot-state-and-outbox-worker.md)). The MySQL 8.4 design with

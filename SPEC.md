@@ -27,6 +27,12 @@ running locally without Docker (protocol §3.0), with a MySQL 8.4 design kept fo
   argon2id hasher, Guzzle webhook transport, `aforo:work` outbox worker.
 - `app/Http/*` controllers, Form Requests, API Resources, middleware (`RequestId`, `TraceContext`, `Authenticate`,
   `TenantScope`, `IdempotencyKey`, `IfMatch`, `RateLimit`, `Locale`), exception renderer → problem+json.
+- As built (v1.0.0): one front controller hands every `/api/v1` request to `App\Http\Api\ApiKernel` and its
+  `Router`; request id, trace context, auth, tenant scope, idempotency, If-Match, rate limit and locale are steps of
+  that kernel, not Laravel middleware. Use cases are operation traits on `App\Application\Aforo` over the
+  in-memory `Store`; ports are `Clock`, `IdGenerator`, `TokenIssuer`, `PasswordHasher`, `SecretSealer`, `Signer`,
+  `UrlPolicy`, `Notifier`, `ProblemRenderer`, `Validator`. Arch tests: Domain uses no Illuminate/Laravel/Firebase;
+  Application uses no `App\Http`, `App\Infrastructure`, `Illuminate\Http` or facades.
 
 ## 4. Persistence and concurrency
 - local-lite: SQLite file DB (WAL). Writers serialise with `BEGIN IMMEDIATE` per booking transaction, which gives the
@@ -45,8 +51,8 @@ running locally without Docker (protocol §3.0), with a MySQL 8.4 design kept fo
 - Access JWT ES256, 15 min, `kid` header, JWKS published; key from `AFORO_JWT_PRIVATE_KEY_FILE` or generated per
   process in test mode. Refresh: opaque 32 bytes, SHA-256 hash stored, rotation, reuse detection revokes the family.
 - Passwords `password_hash(PASSWORD_ARGON2ID, m=19456, t=2, p=1)`.
-- Tenant isolation: foreign org resources → 404 (RN-11). Roles owner/staff/member via Laravel Policies; every protected
-  route has a policy test (u1032 target 100 %).
+- Tenant isolation: foreign org resources → 404 (RN-11). Roles owner/staff/member checked in the application operations
+  (not Laravel Policies, amended v1.0.0); role and tenant cases are covered by Pest feature tests and conformance.
 - Rate limits: 120/min per user, 10/min per IP on `/auth/login`; `RateLimit-Policy`, `RateLimit`, `Retry-After`.
 - `APP_DEBUG=false` outside local; 500 responses never leak traces.
 
@@ -64,6 +70,10 @@ gitleaks. `make e2e` = full conformance profile; `make load` = race profile (300
 2. Race invariants exact (confirmed seats = capacity, one response per idempotency key, FIFO promotion).
 3. Pest green, coverage gates met, Larastan max with zero errors (baseline forbidden).
 4. diff-reviewer PASS; code, security and architecture reviews in `docs/reviews/`.
+
+Open at v1.0.0 (amended): coverage is unmeasured (no pcov/xdebug, needs-miguel T11); Larastan runs at level 8,
+not max; the `GET /events` query budget does not apply to the snapshot store (one SELECT and one UPSERT per request)
+and returns with the MySQL design (docker phase D2); the full and race profiles run in the docker phase.
 
 ## 9. Features (see `feature_list.json`)
 F1 skeleton+ops endpoints · F2 auth (register/login/refresh/logout/me, JWKS) · F3 orgs, members, invitations ·
