@@ -35,3 +35,9 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+.aforo-spec/
+/reports/
+/coverage/
+evidence/local/
+*.sqlite
+*.sqlite-*
