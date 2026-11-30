@@ -1,0 +1,5 @@
+schema: mirador.v1
+code: "L07"
+name: Aforo API Laravel
+phase: F1
+phase_goal: "Spec, ADRs and tracking for contract 2.0.0 on Laravel 13 (local-lite, SQLite)"

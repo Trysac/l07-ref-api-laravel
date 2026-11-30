@@ -1,0 +1,23 @@
+# ADR-0002: One active booking per user and event as a database index
+
+- Status: accepted (revisable-por-miguel)
+- Date: 2026-11-30
+
+## Context
+- RN-02: a user has at most one active (confirmed or waitlisted) booking per event, also under concurrent requests
+  with different idempotency keys (race layer).
+- MySQL 8.4 has no partial indexes; SQLite has them.
+
+## Decision
+- MySQL: generated column `active_key VARCHAR(80) AS (IF(status IN ('confirmed','waitlisted'),
+  CONCAT(event_id, ':', user_id), NULL)) STORED` with a UNIQUE index (NULLs do not collide).
+- SQLite: partial unique index `bookings(event_id, user_id) WHERE status IN ('confirmed','waitlisted')`.
+- One migration branches on `DB::getDriverName()`. A unique violation maps to `409 booking-exists`.
+
+## Alternatives
+- Application check only: rejected; it is the lock that guarantees it today, the index is the safety net.
+
+## Consequences
+- + The rule holds even if a code path forgets the check.
+- − Two DDL variants in one migration; the MySQL one is exercised only in the docker phase.
+- Revisit when: the docker phase runs the migration on MySQL 8.4.

@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "rules": "NEVER delete or edit steps/descriptions; mutate ONLY `passes` after running `verification_cmd`.",
+  "features": [
+    {
+      "id": "F001",
+      "category": "functional",
+      "description": "skeleton, ops endpoints (healthz, readyz, metrics, openapi.json, jwks)",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F002",
+      "category": "functional",
+      "description": "auth: register, login, refresh with rotation and reuse detection, logout, me",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F003",
+      "category": "functional",
+      "description": "orgs, members, invitations (RN-15)",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F004",
+      "category": "functional",
+      "description": "venues and events: ETag, If-Match, cursor pagination, publish, cancel, availability",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F005",
+      "category": "functional",
+      "description": "bookings: RN-01..RN-08, idempotency, waitlist, promotion, check-in, CSV export",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F006",
+      "category": "functional",
+      "description": "webhooks: outbox, signed deliveries, retries, redeliver",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F007",
+      "category": "functional",
+      "description": "audit log with JSON Patch; calendar tokens and iCal feed",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F008",
+      "category": "functional",
+      "description": "rate limits, i18n problem+json, test-mode routes, seed loader",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/conformance.py --fast",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F009",
+      "category": "tooling",
+      "description": "tooling: make ci, devlog, docs, manifests",
+      "spec_ref": "SPEC.md#9",
+      "verification_cmd": "python scripts/run_ci.py ci",
+      "steps": [
+        "Pest feature tests green",
+        "conformance fast profile green for the operations involved"
+      ],
+      "passes": false
+    }
+  ]
+}

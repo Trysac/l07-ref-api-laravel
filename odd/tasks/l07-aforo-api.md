@@ -1,0 +1,31 @@
+# L07 Aforo API in Laravel
+
+Objective: Implement the full Aforo contract 2.0.0 on Laravel 13 (PHP 8.4), green on the shared conformance suite, without Docker.
+Branch: `main`
+Delivery: short `feat/*` branches merged `--no-ff` to main after local `make ci` (protocol §2.1, no pull requests)
+Runner: `python scripts/run_ci.py ci`
+
+## Specs
+Sources: `00a/01-planificacion/27b-portafolio-fichas/L07-ref-api-laravel.md` (piece), `R1-comun.md` (family), contract `r1-aforo-spec` tag `v2.0.0`.
+- S1 Repo per protocol §2: `l07-ref-api-laravel`, MIT, private; ports `20700–20799` on 127.0.0.1.
+- S2 Stack: PHP 8.4, Laravel 12 or 13 if stable (ADR 0005), Pest + arch, Larastan max, Pint, firebase/php-jwt, no Sanctum.
+- S3 Concurrency: `lockForUpdate` inside `DB::transaction(attempts: 3)` at READ COMMITTED; generated column `active_key` unique (ADR 0001, 0002).
+- S4 Outbox on the database queue with backoff 60, 120, 240, 480, 960, 1920 s.
+- S5 Query budget: `GET /events` at most 4 queries.
+- S6 ADRs: lockForUpdate + READ COMMITTED, generated-column index, Octane vs FPM (ADR 0003).
+- S7 Protocol obligations: devlog v1, seguimiento-v2, `portfolio.yaml`, `aforo.impl.yaml`, local gates, §9.
+
+## Tasks
+| ID | Task | Specs | Route | Status | Commit |
+|---|---|---|---|---|---|
+| T1 | Toolchain per user, keystone, Laravel skeleton | S1, S2 | inline | done | 3114f7a, ef0241f |
+| T2 | Phase 1: SPEC, ADRs 0001-0005, tracking | S6, S7 | inline | done | |
+| T3 | Phase 2 RED: Pest tests and failing conformance | S2 | inline | pending | |
+| T4 | Phase 3 GREEN: all 45 operations, outbox worker, seed | S3, S4, S5 | inline | pending | |
+| T5 | CI runner, hooks, conformance fast and full green | S7 | inline | pending | |
+| T6 | Reviews (code, security, architecture), README EN/ES, release v1.0.0 | S7 | inline | pending | |
+| T9 | Review ADRs tagged revisable-por-miguel (0001-0005) | S6 | user | needs-miguel (accept or change each ADR) | |
+| T10 | Make the repository public when decided | S1 | user | needs-miguel (repos stay private until Miguel says) | |
+
+## Log
+- L1 (2026-11-30) Brief from the portfolio manager (wave 4), verbatim: "php y composer no están instalados: decide con ADR si se instalan sin Docker (winget/scoop, a nivel usuario)".
