@@ -68,18 +68,25 @@ final class LoopbackServer
             return;
         }
 
-        $request = $this->request($method, $target, $protocol, $headers, $body, $peer, $host, $port);
-        $response = $this->kernel->handle($request);
-        ob_start();
-        $response->sendContent();
-        $content = (string) ob_get_clean();
+        try {
+            $request = $this->request($method, $target, $protocol, $headers, $body, $peer, $host, $port);
+            $response = $this->kernel->handle($request);
+            ob_start();
+            $response->sendContent();
+            $content = (string) ob_get_clean();
+        } catch (Throwable $error) {
+            report($error);
+            self::write($connection, "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+            return;
+        }
         self::write($connection, self::serialize($response, $content, $method === 'HEAD'));
         $this->kernel->terminate($request, $response);
     }
 
     /**
      * @param  resource  $connection
-     * @return null|array{0: string, 1: string, 2: string, 3: array<string, string>}
+     * @return null|array{0: string, 1: string, 2: string, 3: array<array-key, string>}
      */
     private function readHead($connection): ?array
     {
@@ -112,7 +119,7 @@ final class LoopbackServer
 
     /**
      * @param  resource  $connection
-     * @param  array<string, string>  $headers
+     * @param  array<array-key, string>  $headers
      */
     private function readBody($connection, array $headers): ?string
     {
@@ -159,7 +166,7 @@ final class LoopbackServer
         return $data;
     }
 
-    /** @param  array<string, string>  $headers */
+    /** @param  array<array-key, string>  $headers */
     private function request(string $method, string $target, string $protocol, array $headers, string $body, string $peer, string $host, int $port): Request
     {
         $colon = strrpos($peer, ':');
@@ -181,7 +188,8 @@ final class LoopbackServer
             'REQUEST_TIME_FLOAT' => microtime(true),
         ];
         foreach ($headers as $name => $value) {
-            $key = strtoupper(str_replace('-', '_', $name));
+            // A numeric header name (`0:`) becomes an int array key.
+            $key = strtoupper(str_replace('-', '_', (string) $name));
             $server[in_array($key, ['CONTENT_TYPE', 'CONTENT_LENGTH'], true) ? $key : 'HTTP_'.$key] = $value;
         }
         parse_str($queryString, $query);
