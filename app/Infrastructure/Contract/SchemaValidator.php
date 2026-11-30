@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Contract;
 
 use App\Application\Errors\FieldError;
+use App\Application\Ports\Validator;
 use App\Domain\Time;
 use stdClass;
 
@@ -15,7 +16,7 @@ use stdClass;
  *
  * Bodies are decoded with objects as `stdClass`, so `{}` and `[]` stay distinct.
  */
-final class SchemaValidator
+final class SchemaValidator implements Validator
 {
     private const KEYWORD_TO_MESSAGE = [
         'required' => 'required',

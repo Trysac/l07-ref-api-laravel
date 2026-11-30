@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Security;
 
+use App\Application\Ports\SecretSealer;
 use RuntimeException;
 
 /**
@@ -11,17 +12,30 @@ use RuntimeException;
  *
  * The key is SHA-256 of `AFORO_WEBHOOK_SECRET_KEY`, or random bytes when it is unset.
  */
-final readonly class SecretBox
+final readonly class SecretBox implements SecretSealer
 {
     private const CIPHER = 'aes-256-gcm';
 
     private string $key;
 
-    public function __construct(?string $keyMaterial)
+    /** @param  string|null  $rawKey  a 32-byte key kept in the persisted state (ADR 0006) */
+    public function __construct(?string $keyMaterial, ?string $rawKey = null)
     {
-        $this->key = $keyMaterial !== null && $keyMaterial !== ''
-            ? hash('sha256', $keyMaterial, true)
-            : random_bytes(32);
+        $this->key = match (true) {
+            $rawKey !== null && strlen($rawKey) === 32 => $rawKey,
+            $keyMaterial !== null && $keyMaterial !== '' => hash('sha256', $keyMaterial, true),
+            default => random_bytes(32),
+        };
+    }
+
+    public static function fromRawKey(string $rawKey): self
+    {
+        return new self(null, $rawKey);
+    }
+
+    public function rawKey(): string
+    {
+        return $this->key;
     }
 
     public function seal(string $secret): string
