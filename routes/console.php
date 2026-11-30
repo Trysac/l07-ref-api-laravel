@@ -24,6 +24,9 @@ Artisan::command('aforo:work {--once : Run one polling step and exit}', function
     $runtime = AforoRuntime::fromConfig();
     $runtime->assertConfigured();
     $worker = new OutboxWorker($runtime);
+    if (! $this->option('once')) {
+        $worker->recover();
+    }
     do {
         if ($worker->step() === 0 && ! $this->option('once')) {
             usleep(250_000);

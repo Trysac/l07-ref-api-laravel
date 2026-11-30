@@ -31,6 +31,25 @@ final class OutboxWorker
         $this->http = $http ?? new Client(['timeout' => self::TIMEOUT, 'connect_timeout' => self::TIMEOUT, 'allow_redirects' => false, 'http_errors' => false]);
     }
 
+    /**
+     * Returns deliveries a crashed worker left in flight to the queue. Only the long-running
+     * worker calls it at start: there is one such worker (ADR 0006), so none is really in flight.
+     */
+    public function recover(): int
+    {
+        return $this->runtime->run(static function (Aforo $aforo): int {
+            $count = 0;
+            foreach ($aforo->store->deliveries as $delivery) {
+                if ($delivery->inFlight) {
+                    $delivery->inFlight = false;
+                    $count++;
+                }
+            }
+
+            return $count;
+        });
+    }
+
     /** Runs one polling step and returns how many deliveries were attempted. */
     public function step(): int
     {
@@ -53,7 +72,7 @@ final class OutboxWorker
         $now = microtime(true);
         $seen = [];
         $jobs = [];
-        $box = SecretBox::fromRawKey($state->boxKey);
+        $box = SecretBox::fromRawKey($this->runtime->boxKey($state));
         foreach ($deliveries as $delivery) {
             $pair = $delivery->webhookId.'|'.$delivery->resourceId;
             if (! $delivery->inFlight && $delivery->status !== 'pending') {
@@ -91,7 +110,9 @@ final class OutboxWorker
         $timestamp = time();
         $signature = hash_hmac('sha256', $timestamp.'.'.$job['body'], $job['secret']);
         try {
-            return $this->http->request('POST', $job['url'], [
+            // `stream`: only the status is read, so a receiver cannot make the worker buffer its body.
+            $response = $this->http->request('POST', $job['url'], [
+                'stream' => true,
                 'headers' => [
                     'Content-Type' => 'application/json',
                     'Aforo-Event-Type' => $job['type'],
@@ -99,7 +120,10 @@ final class OutboxWorker
                     'Aforo-Signature' => "t={$timestamp},v1={$signature}",
                 ],
                 'body' => $job['body'],
-            ] + self::resolveOption($job['url'], $pin))->getStatusCode();
+            ] + self::resolveOption($job['url'], $pin));
+            $response->getBody()->close();
+
+            return $response->getStatusCode();
         } catch (Throwable) {
             return null;
         }

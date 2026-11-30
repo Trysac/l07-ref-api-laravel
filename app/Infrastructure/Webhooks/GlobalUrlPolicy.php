@@ -63,7 +63,9 @@ final readonly class GlobalUrlPolicy implements UrlPolicy
             return ! ($first === 0 || $first === 127 || $first >= 224
                 || ($first === 100 && $second >= 64 && $second <= 127)
                 || ($first === 169 && $second === 254)
-                || ($first === 192 && $second === 0 && ord($packed[2]) === 0)
+                || ($first === 192 && $second === 0 && (ord($packed[2]) === 0 || ord($packed[2]) === 2))
+                || ($first === 198 && $second === 51 && ord($packed[2]) === 100)
+                || ($first === 203 && $second === 0 && ord($packed[2]) === 113)
                 || ($first === 198 && ($second === 18 || $second === 19)));
         }
         $first = ord($packed[0]);

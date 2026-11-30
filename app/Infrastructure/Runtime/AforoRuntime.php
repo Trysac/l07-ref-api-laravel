@@ -112,6 +112,9 @@ final class AforoRuntime
             $state->store = $aforo->store;
             $state->metrics = $aforo->metrics;
             $state->idLast = $ids->last();
+            if ($this->webhookKey !== null) {
+                $state->boxKey = ''; // older snapshots stored the derived key
+            }
 
             return [$state, $result];
         });
@@ -133,7 +136,7 @@ final class AforoRuntime
             new Es256Issuer($state->jwtPem, $state->kid),
             new Argon2Hasher,
             new HmacSigner($state->hmacKey),
-            SecretBox::fromRawKey($state->boxKey),
+            SecretBox::fromRawKey($this->boxKey($state)),
             $ids,
             self::problems(),
             new NullNotifier,
@@ -145,6 +148,15 @@ final class AforoRuntime
         $aforo->metrics = $state->metrics;
 
         return [$aforo, $ids];
+    }
+
+    /**
+     * The key that seals webhook secrets. With `AFORO_WEBHOOK_SECRET_KEY` set it is derived at
+     * boot and never stored beside the sealed secrets; test mode keeps a random key in the state.
+     */
+    public function boxKey(AppState $state): string
+    {
+        return $this->webhookKey !== null ? hash('sha256', $this->webhookKey, true) : $state->boxKey;
     }
 
     private function initialState(): AppState
@@ -161,7 +173,7 @@ final class AforoRuntime
             $pem,
             Es256Issuer::kidOf($pem),
             random_bytes(32),
-            $boxKey,
+            $this->webhookKey !== null ? '' : $boxKey,
             $hash,
         );
     }
