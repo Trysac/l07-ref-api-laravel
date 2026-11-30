@@ -1,8 +1,9 @@
-"""Local validation runner (protocol §3.4): runs a target's steps and appends to devlog/ci.jsonl.
+"""Local validation runner (protocol §3.4): runs a target's steps and logs one devlog.v1 line.
 
 Usage: python scripts/run_ci.py <ci|e2e|eval|load|build> [--no-log]
 
-Every run, green or red, appends exactly one `devlog.v1` line of type `ci`. Steps run in
+Every run, green or red, appends exactly one `devlog.v1` line of type `ci` to the git-ignored
+`devlog/ci.pending.jsonl`; the pre-commit hook moves it into `devlog/ci.jsonl` (SPEC §10). Steps run in
 order and stop at the first failure; the failing step name is recorded. Standard library only.
 """
 
@@ -20,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import devlog_ci  # noqa: E402
 from tools import composer, env as tool_env, find, php  # noqa: E402
 
 LIMA = dt.timezone(dt.timedelta(hours=-5))
@@ -42,6 +44,7 @@ TARGETS: dict[str, list[Step]] = {
         ("conformance-fast", [*PY, "scripts/conformance.py", "--fast"]),
         ("composer-audit", [*composer(), "audit", "--no-interaction"]),
         ("secrets", ["gitleaks", "git", "--no-banner", "--redact", "."]),
+        ("scripts-unittest", [*PY, "-m", "unittest", "discover", "-s", "tests/python"]),
     ],
     "e2e": [BUILD, ("conformance-full", [*PY, "scripts/conformance.py"])],
     "eval": [BUILD, ("acceptance", [*PY, "scripts/conformance.py", "--only", "acceptance"])],
@@ -99,8 +102,7 @@ def run(target: str, log: bool) -> int:
         "tests_total": total, "tests_failed": failed, "tests_skipped": skipped,
     }
     if log:
-        with (ROOT / "devlog" / "ci.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+        devlog_ci.append(line, root=ROOT)
     print("\n" + json.dumps(line, indent=2))
     return 1 if failed_step else 0
 
