@@ -25,9 +25,9 @@ spec: ## Clone r1-aforo-spec at SPEC_TAG into .aforo-spec (read only) and instal
 spec-sync: ## Copy the contract files from the pinned spec into resources/contract
 	cp .aforo-spec/contract/openapi.yaml .aforo-spec/contract/problems.yaml .aforo-spec/contract/seed/seed-v1.json resources/contract/
 
-up: ## Run locally in test mode on 20780 (built-in server; run `php artisan aforo:work` beside it for webhooks)
+up: ## Run locally in test mode on 20780 (aforo:serve; run `php artisan aforo:work` beside it for webhooks)
 	AFORO_TEST_MODE=true AFORO_CLOCK_FIXED=2027-03-01T12:00:00Z AFORO_DB_PATH=storage/aforo.sqlite $(PHP) artisan aforo:prepare
-	AFORO_TEST_MODE=true AFORO_CLOCK_FIXED=2027-03-01T12:00:00Z AFORO_DB_PATH=storage/aforo.sqlite $(PHP) -S 127.0.0.1:20780 -t public public/index.php
+	AFORO_TEST_MODE=true AFORO_CLOCK_FIXED=2027-03-01T12:00:00Z AFORO_DB_PATH=storage/aforo.sqlite $(PHP) artisan aforo:serve --port=20780
 
 seed: ## Reset a running test-mode instance to the seed
 	curl -fsS -X POST $(TARGET)/__test__/reset

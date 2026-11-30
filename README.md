@@ -81,7 +81,8 @@ flowchart LR
 [0003](docs/adr/0003-php-server-local-lite.md) local-lite server ·
 [0004](docs/adr/0004-toolchain-without-docker.md) toolchain without Docker ·
 [0005](docs/adr/0005-laravel-13.md) Laravel 13 ·
-[0006](docs/adr/0006-snapshot-state-and-outbox-worker.md) snapshot state and outbox worker.
+[0006](docs/adr/0006-snapshot-state-and-outbox-worker.md) snapshot state and outbox worker ·
+[0007](docs/adr/0007-loopback-server-instead-of-php-s.md) loopback server.
 
 ## License
 

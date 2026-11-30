@@ -1,6 +1,6 @@
 """Run the Aforo conformance suite (r1-aforo-spec) against this implementation.
 
-Starts the API twice on loopback with the PHP built-in server (ADR 0003): in test mode on 20780
+Starts the API twice on loopback with `artisan aforo:serve` (ADR 0007): in test mode on 20780
 (target) and without test mode on 20781 (`--non-test-target`, mandatory for the security verdict), waits for /readyz, runs
 `aforo-conformance run` from the pinned checkout `.aforo-spec`, and stops both. Each instance also runs its outbox worker (`php artisan aforo:work`). JUnit reports
 land in reports/conformance/, the summary in evidence/ (spec repo conventions). Reused from L08.
@@ -49,8 +49,8 @@ PHP_FLAGS = ["-d", "opcache.enable_cli=1", "-d", "opcache.validate_timestamps=0"
 
 
 def server(port: int) -> list[str]:
-    """The web process: the PHP built-in server routing every request to public/index.php."""
-    return [*php(), *PHP_FLAGS, "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"]
+    """The web process: `aforo:serve`, one worker on loopback (ADR 0007; `php -S` rejects QUERY)."""
+    return [*php(), *PHP_FLAGS, "artisan", "aforo:serve", "--host=127.0.0.1", f"--port={port}"]
 
 
 def worker() -> list[str]:

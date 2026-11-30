@@ -1,6 +1,6 @@
 # ADR-0003: PHP built-in server for local-lite; Octane vs FPM measured in the docker phase
 
-- Status: accepted (revisable-por-miguel)
+- Status: accepted (revisable-por-miguel); server amended by ADR 0007
 - Date: 2026-11-30
 
 ## Context

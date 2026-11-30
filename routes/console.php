@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Server\LoopbackServer;
 use App\Infrastructure\Runtime\AforoRuntime;
 use App\Infrastructure\Security\Es256Issuer;
 use App\Infrastructure\Webhooks\OutboxWorker;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Artisan;
 
 Artisan::command('aforo:prepare', function (): int {
@@ -30,3 +32,16 @@ Artisan::command('aforo:work {--once : Run one polling step and exit}', function
 
     return 0;
 })->purpose('Send due webhook deliveries (the transactional outbox worker)');
+
+Artisan::command('aforo:serve {--host=127.0.0.1} {--port=20780}', function (): int {
+    $host = $this->option('host');
+    $port = $this->option('port');
+    if (! is_string($host) || ! is_string($port) || ! ctype_digit($port)) {
+        $this->error('Usage: aforo:serve --host=127.0.0.1 --port=20780');
+
+        return 1;
+    }
+    $port = (int) $port;
+    $this->info("Aforo API listening on http://{$host}:{$port}");
+    (new LoopbackServer(app(Kernel::class), public_path('index.php')))->serve($host, $port);
+})->purpose('Serve the API on loopback, one worker (local-lite, ADR 0007)');
