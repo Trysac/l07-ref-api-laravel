@@ -1,6 +1,6 @@
 # ADR-0004: PHP and Composer installed per user, without Docker
 
-- Status: accepted (revisable-por-miguel)
+- Status: Aceptado (accepted)
 - Date: 2026-11-30
 
 ## Context
@@ -21,3 +21,7 @@
 - + Reproducible with two commands; nothing global; uninstall with winget.
 - − Windows PHP has no pcntl, so no Octane locally (ADR 0003).
 - Revisit when: the docker phase provides the Linux image.
+
+## Review
+- Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
+- Checked: PHP 8.4.28 NTS per user with the listed extensions; `scripts/tools.py` resolves PHP and Composer without committed paths. v1.0.1 adds the pcov 1.0.12 DLL under `~/.toolchains/php-ext/`, loaded per run with `-d extension=` (global `php.ini` untouched).

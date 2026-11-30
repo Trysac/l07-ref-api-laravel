@@ -1,6 +1,6 @@
 # ADR-0007: `aforo:serve` replaces `php -S` for local-lite
 
-- Status: accepted (amends ADR 0003)
+- Status: Aceptado (accepted) (amends ADR 0003)
 - Date: 2026-11-30
 
 ## Context
@@ -24,3 +24,7 @@
   Docker phase (ADR 0003).
 - Loopback only and for local-lite; it is not a production server (no TLS, no keep-alive).
 - Revisit when Docker is authorised: production serving moves to FPM or Octane.
+
+## Review
+- Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
+- Checked: `LoopbackServer` caps head at 64 KiB and body at 1 MiB, 10 s I/O timeout, `Connection: close`, chunked bodies decoded; `TrimStrings` and `ConvertEmptyStringsToNull` removed in `bootstrap/app.php`.

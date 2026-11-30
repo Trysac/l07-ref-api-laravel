@@ -1,6 +1,6 @@
 # ADR-0003: PHP built-in server for local-lite; Octane vs FPM measured in the docker phase
 
-- Status: accepted (revisable-por-miguel); server amended by ADR 0007
+- Status: Aceptado (accepted); server amended by ADR 0007
 - Date: 2026-11-30
 
 ## Context
@@ -21,3 +21,7 @@
 - + Zero extra binaries; the same `php.exe` runs tests, server and worker.
 - − One worker serialises requests; latency under the stampede is not representative of production.
 - Revisit when: Docker is authorised (D4).
+
+## Review
+- Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
+- Checked: `scripts/conformance.py` starts `aforo:serve` and `aforo:work` per instance and stops both. Octane vs FPM stays docker phase D4.

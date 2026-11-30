@@ -1,6 +1,6 @@
 # ADR-0005: Laravel 13.44 with Pest 5 and Larastan 3
 
-- Status: accepted (revisable-por-miguel)
+- Status: Aceptado (accepted)
 - Date: 2026-11-30
 
 ## Context
@@ -19,3 +19,7 @@
 - + Current versions, security support window starts now.
 - − Fewer community answers for 13-specific behaviour.
 - Revisit when: Laravel 14 is released.
+
+## Review
+- Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
+- Checked against `composer.lock`: Laravel 13.44.1, Pest 5.3.7, Larastan 3.15.0 at level 8 (`phpstan.neon`), firebase/php-jwt 7.2.2. Level max stays follow-up T12.

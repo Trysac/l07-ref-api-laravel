@@ -1,6 +1,6 @@
 # ADR-0002: One active booking per user and event as a database index
 
-- Status: accepted (revisable-por-miguel); superseded for local-lite by ADR 0006, MySQL design kept for docker phase D2
+- Status: Aceptado (accepted); superseded for local-lite by ADR 0006, MySQL design kept for docker phase D2
 - Date: 2026-11-30
 
 ## Context
@@ -23,3 +23,7 @@
 - Amended by ADR 0006: local-lite has no bookings table; the rule is checked in the booking operation under
   the snapshot write lock, so concurrent requests cannot both pass it.
 - Revisit when: the docker phase runs the migration on MySQL 8.4.
+
+## Review
+- Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
+- Checked: no bookings table in local-lite; the one-active-booking rule lives in the booking operation under the snapshot lock (ADR 0006). The generated-column index remains the MySQL design for D2.
