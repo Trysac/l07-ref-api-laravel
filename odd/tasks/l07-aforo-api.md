@@ -6,7 +6,7 @@ Delivery: short `feat/*` branches merged `--no-ff` to main after local `make ci`
 Runner: `python scripts/run_ci.py ci`
 
 ## Specs
-Sources: `00a/01-planificacion/27b-portafolio-fichas/L07-ref-api-laravel.md` (piece), `R1-comun.md` (family), contract `r1-aforo-spec` tag `v2.0.0`.
+Sources: `private requirements sheet L07-ref-api-laravel.md` (piece), `R1-comun.md` (family), contract `r1-aforo-spec` tag `v2.0.0`.
 - S1 Repo per protocol §2: `l07-ref-api-laravel`, MIT, private; ports `20700–20799` on 127.0.0.1.
 - S2 Stack: PHP 8.4, Laravel 12 or 13 if stable (ADR 0005), Pest + arch, Larastan max, Pint, firebase/php-jwt, no Sanctum.
 - S3 Concurrency: `lockForUpdate` inside `DB::transaction(attempts: 3)` at READ COMMITTED; generated column `active_key` unique (ADR 0001, 0002).
