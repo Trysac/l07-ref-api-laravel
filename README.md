@@ -2,6 +2,10 @@
 
 [Español](README.es.md)
 
+> **Related repositories.** The contract and its conformance suite live in [r1-aforo-spec](https://github.com/Trysac/r1-aforo-spec),
+> which lists the other Aforo implementations. Those repositories are pending publication: links to
+> them may return 404 until they are public.
+
 ![conformance](https://img.shields.io/badge/aforo%20conformance%20fast-273%2F273-brightgreen)
 ![php](https://img.shields.io/badge/php-8.4-777bb4)
 ![laravel](https://img.shields.io/badge/laravel-13.44-ff2d20)
