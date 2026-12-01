@@ -43,3 +43,4 @@ evidence/local/
 *.sqlite-*
 devlog/ci.pending.jsonl
 .atl/
+__pycache__/
