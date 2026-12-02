@@ -22,6 +22,7 @@ Pest arch tests guard, and one front controller routes every request from the Op
 | Check | Result | Evidence |
 |---|---|---|
 | Conformance, fast profile (acceptance, security, webhooks, race) | **273/273** | `devlog/ci.jsonl` |
+| Conformance, full profile (acceptance, security, webhooks, race with 300 clients on 50 seats, Schemathesis with 500 examples per operation, Newman) | **379/379** | [`evidence/2026-11-30/conformance-L07.json`](evidence/2026-11-30/conformance-L07.json) |
 | Pest: unit, feature and arch suites | 99 / 99 (368 assertions) | `make test` |
 | Larastan level 8 · Pint · Composer audit · gitleaks | 0 errors · clean · 0 advisories · 0 leaks | `make ci` |
 | Line coverage (Pest, pcov) | 46.4 % lines · 96.6 % `app/Domain` (gate 46 % / 90 %) | `evidence/2026-11-30/coverage-L07.md` |
