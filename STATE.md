@@ -1,17 +1,25 @@
 # Aforo API Laravel — state
 
-Last update: 2026-11-30 (v1.0.1 released; local-lite closed)
-Phase: closed — v1.0.1 (phases 1-4 done; docker phase waits on Miguel)
+Last update: 2026-12-16 (closure v1.0.2; contract 2.0.0, full conformance 379/379; make ci green on the closure checkout; repo is PUBLIC)
+Phase: closed — v1.0.2 (phases 1-4 done; code closed 2026-12-16; docker phase waits on Miguel)
 
-## Waiting on Miguel
-- Public preparation: choose licence (MIT kept or Apache-2.0), choose history rewrite or publish without history, then decision 4 to make the repo public (since 2026-12-01; ref odd/tasks/public-prep.md P4-P6)
-none (2026-11-30 19:5x, via the portfolio manager: ADRs accepted if enterprise grade; repo stays private, publication decided later with the portfolio; Docker authorized with teardown of anything unused; Cloudflare deploy moves to the hub at the end of wave 5)
+## Estado: CERRADO EN CÓDIGO (2026-12-16)
+
+Código completo y verificado en local (make ci verde: 372 pruebas, conformidad rápida 273/273, composer audit, osv-scanner y gitleaks limpios). Lo que sigue solo lo puede hacer Miguel.
+
+## Falta (Miguel)
+
+- [ ] CI en Linux — ejecutar `make setup && make ci` en una máquina Linux — no hay WSL Ubuntu en el PC principal y no se usa Actions
+- [ ] Fase Docker D1-D7 (MySQL 8.4, imagen, ZAP, bench Octane vs FPM, carrera MySQL, estado acotado) — `odd/tasks/docker-phase.md` — requiere la autorización de Docker de Miguel
+- [ ] Revisión independiente pendiente — la lanza la sesión padre; este repo no incluye `docs/review/independent-review-*.md` — la revisión debe venir de un revisor distinto
+- [ ] Preparación de publicación: licencia (MIT o Apache-2.0), reescribir historial o publicar sin historial — ver odd/tasks/public-prep.md P4-P6 — la visibilidad y la licencia son decisión de Miguel (el repo ya es PUBLIC; no se cambió)
+- [ ] Cobertura Pest 46.4 % (objetivo 85 %) y Larastan nivel max (T12, T13) — seguimiento opcional — decisión de alcance de Miguel
 
 ## Blocked
 none
 
 ## Next step
-- Docker phase unblocked: odd/tasks/docker-phase.md D1-D7; bring up only what is in use and `docker compose down` after.
+- Docker phase: odd/tasks/docker-phase.md D1-D7 (listed under Falta); bring up only what is in use and `docker compose down` after.
 - Follow-ups any agent can take: T12 (Larastan level max), T13 (Pest coverage 46.4 % → 85 %).
 - Docker phase (D1-D7) once Miguel authorizes it.
 - Evidence: coverage 46.4 % lines, 96.6 % app/Domain with pcov 1.0.12 (`evidence/2026-11-30/coverage-L07.md`);

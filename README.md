@@ -93,3 +93,14 @@ flowchart LR
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## How to verify
+
+Prerequisites: PHP 8.3+ with composer, Python 3.12, uv, Node 24 and `make` (on Windows, Git Bash).
+
+```bash
+make setup   # composer install, clone r1-aforo-spec at the pinned tag into .aforo-spec, install its suite and the pre-push hook
+make ci      # Pest, PHPStan, fast conformance, composer audit
+```
+
+Expected: `make ci` ends with `conclusion: success`; the conformance profile reports 273 passed, 0 failed. Note: on Windows the Hurl layer passes about 65 file paths to `hurl`; on a long checkout path `hurl.cmd` hits the 8191-character `cmd.exe` limit. Put `hurl.exe` (from `.aforo-spec/node_modules/@orangeopensource/hurl/dist`) on `PATH` and move the `.cmd` shims aside.

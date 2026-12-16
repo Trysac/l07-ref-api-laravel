@@ -14,3 +14,8 @@
   `-d extension=` from `~/.toolchains/php-ext/` instead. Measured Pest coverage: 46.4 % lines, 96.6 % Domain;
   gate set to the measured floor (46 %), 85 % target kept as T13.
 - ADRs 0001-0007 reviewed against the code and accepted (agent review).
+
+## 2026-12-16 (session closure, C7)
+- Closure pass on a fresh clone of `main` (a559a68). gitleaks clean over the full history; semgrep 4 findings accepted in docs/security-notes.md (unserialize already uses an allow-list).
+- `composer audit` and osv-scanner flagged 13 advisories in laravel/framework, guzzle and nesbot/carbon; updated (laravel/framework ^13.46) and `make ci` re-run green (372 tests, conformance 273/273). The Hurl `cmd.exe` 8191-character limit was avoided with `hurl.exe` on PATH.
+- `portfolio.yaml` fixed to pass the hub validator. STATE.md and the checklist corrected: the repo is public.
