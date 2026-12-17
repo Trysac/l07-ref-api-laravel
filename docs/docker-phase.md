@@ -64,8 +64,12 @@ docker compose -p l07-aforo --profile bench --profile full down -v  # teardown
   - fast profile on the final (Alpine) image: **273/273** (acceptance 63, security 148, webhooks 6, race 5,
     contract 51).
 - Why it is slow (E007, measured in the container): the state is one ~1.2 MB serialized row; per unit the
-  locked read takes ~6 ms, the write ~13 ms, `unserialize` ~18 ms and `serialize` ~12 ms, about 95 ms for an
-  empty unit, and every request is one unit under the same row lock.
+  locked read takes ~6 ms, the write ~13 ms, `unserialize` ~18 ms and `serialize` ~12 ms (~49 ms); five
+  empty units through `AforoRuntime` took 478 ms, ~95 ms each, so ~46 ms per unit goes to building the
+  runtime and the Aforo object graph (not broken down further). Every request is one unit under the same row lock.
+- E007's ~4-10 req/s vs D4's ~21 req/s: the contract layer ran on a ~1.2 MB snapshot with full request
+  handling (writes, schema validation), while D4 ran on a fresh stack (snapshot ~0.46 MB after the bench)
+  and its read path mostly answers 429 from the rate limiter before dispatch.
 
 ## D3 — OWASP ZAP API scan
 
@@ -124,6 +128,21 @@ no deadlock or lock-wait retry happened (writers queue on one row lock). Same ro
   worker runs it every minute. In the container on the bench data: 0 to prune (nothing expired yet).
 - The SQLite store truncates its WAL every 100 commits per process (E005: one fast conformance run had left a
   760 MB WAL). The state is still one row: "TTL indexes" on MySQL rows need the relational design.
+
+## Review of ADR 0008 (2026-12-17)
+
+Independent fresh-context review: approved with observations, no blockers; 11 findings applied (see the
+ADR's Review section): missing snapshot row now refused, mirror drift rolls back and blocks `aforo:prepare`,
+`--innodb-lock-wait-timeout=5` (worst case ~15 s plus backoff over 3 attempts), `cap_drop: [ALL]` and
+`no-new-privileges`. Not yet run on Docker: the two new requires-docker tests and the compose changes.
+
+## Proposal for Miguel: relational MySQL design (needs-miguel)
+
+The snapshot store costs ~95 ms per request under one row lock, caps throughput at 21-22 req/s, and left
+57/300 D6 clients past 60 s. Proposal: ADR 0001/0002 as written: Eloquent tables per aggregate,
+`lockForUpdate()` on the event row for booking and cancellation, bookings read from `aforo_bookings`
+(the `active_key` index then guards real reads), TTL columns with indexes for idempotency, refresh tokens
+and audit (D7). Cost: the Application layer moves to repositories (a new slice, shared core with L08).
 
 ## Teardown
 

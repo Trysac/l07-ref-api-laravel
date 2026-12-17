@@ -1,6 +1,6 @@
 # ADR-0001: Pessimistic event lock at READ COMMITTED (MySQL); IMMEDIATE transactions on SQLite
 
-- Status: Aceptado (accepted); superseded for local-lite by ADR 0006, MySQL design kept for docker phase D2
+- Status: Aceptado (accepted); superseded for local-lite by ADR 0006, MySQL design kept for docker phase D2; amended by ADR 0008
 - Date: 2026-11-30
 
 ## Context
@@ -27,6 +27,8 @@
 - Amended by ADR 0006: `Tx::run()` was not built; local-lite runs every request and worker step in
   `SnapshotRepository::transaction()` under `BEGIN IMMEDIATE`.
 - Revisit when: Docker is authorised and MySQL numbers exist (docker-phase D2, D4).
+
+- Amended by ADR 0008 (2026-12-17): the compose stack (D2) shipped `lockForUpdate()` on the single snapshot row at READ COMMITTED, not the per-event row lock; the event-row design stays the proposal for the relational slice (needs-miguel).
 
 ## Review
 - Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).

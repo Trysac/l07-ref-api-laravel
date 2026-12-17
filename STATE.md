@@ -11,8 +11,9 @@ Código completo y verificado en local (make ci verde: 372 pruebas, conformidad 
 
 - [ ] CI en Linux — ejecutar `make setup && make ci` en una máquina Linux — no hay WSL Ubuntu en el PC principal y no se usa Actions
 - [x] Fase Docker D1-D7 ejecutada el 2026-12-17 (docs/docker-phase.md). Pendiente:
-  - [ ] Decidir el diseño relacional de MySQL (ADR 0001/0002 tal como se escribió): con el snapshot de ADR 0006 todo pasa por un único bloqueo de fila, ~21 req/s máx.; la capa contract completa (Schemathesis) no termina en tiempo razonable y 57/300 clientes de la carrera k6 superan 60 s (E007)
+  - [ ] needs-miguel — propuesta P1 (docs/docker-phase.md): diseño relacional de MySQL (ADR 0001/0002: bloqueo de la fila del evento, lecturas reales de `aforo_bookings`, índices TTL). Hoy ~95 ms por petición bajo un solo bloqueo, techo 21-22 req/s, 57/300 timeouts en D6. Decidir el diseño relacional de MySQL (ADR 0001/0002 tal como se escribió): con el snapshot de ADR 0006 todo pasa por un único bloqueo de fila, ~21 req/s máx.; la capa contract completa (Schemathesis) no termina en tiempo razonable y 57/300 clientes de la carrera k6 superan 60 s (E007)
   - [ ] Reconstruir la imagen y repetir ZAP cuando C: tenga >= 20 GB libres (la corrección CORS, E009, está en el código pero no en la imagen escaneada)
+  - [ ] Ejecutar en Docker los tests requires-docker nuevos (hallazgos 5 y 6 de la revisión de ADR 0008) y validar `cap_drop`/`innodb-lock-wait-timeout` en compose
   - [ ] Compactar el disco de datos de Docker Desktop (no es disperso; el espacio liberado dentro de Docker no vuelve a Windows)
 - [ ] Revisión independiente pendiente — la lanza la sesión padre; este repo no incluye `docs/review/independent-review-*.md` — la revisión debe venir de un revisor distinto
 - [ ] Preparación de publicación: licencia (MIT o Apache-2.0), reescribir historial o publicar sin historial — ver odd/tasks/public-prep.md P4-P6 — la visibilidad y la licencia son decisión de Miguel (el repo ya es PUBLIC; no se cambió)
@@ -23,6 +24,7 @@ none
 
 ## 2026-12-17
 - composer-audit was red (guzzlehttp/guzzle 8.8.0, GHSA-jxpx-53gf-mvvw, high): updated to 8.8.1 (+ guzzlehttp/psr7 3.7.0); audit clean, make ci green (devlog E003).
+- ADR 0008 independent review: approved with observations; 11 findings applied (missing-row guard, mirror drift rollback and prepare check, lock-wait 5 s, cap_drop, docs).
 - Docker phase run (E004-E009): 13:34 disk-full incident (C: full while six agents built images; Docker data wiped with Miguel's approval); Alpine images with 0 High/Critical; MySQL store with `active_key`; requires-docker 6/6; fast conformance on MySQL 273/273; ZAP 0 High; bench ~21-22 req/s for both runtimes (row-lock bound); CORS default removed.
 
 ## Next step

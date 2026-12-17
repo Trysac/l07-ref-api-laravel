@@ -11,6 +11,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
+use RuntimeException;
 
 /**
  * The {@see AppState} snapshot on MySQL 8.4 (ADR 0008, docker phase D2).
@@ -35,8 +36,6 @@ final class MysqlSnapshotRepository implements StateRepository
     /** Retries seen by this process and not yet added to the stored metrics. */
     private static int $pendingRetries = 0;
 
-    private bool $isolationSet = false;
-
     /** @param  Closure(int): void|null  $pause  sleeps between attempts (tests pass a no-op) */
     public function __construct(private readonly Connection $db, private readonly ?Closure $pause = null) {}
 
@@ -44,6 +43,22 @@ final class MysqlSnapshotRepository implements StateRepository
     {
         Artisan::call('migrate', ['--database' => $this->db->getName(), '--path' => self::MIGRATIONS, '--force' => true]);
         $this->db->table('aforo_snapshot')->insertOrIgnore(['id' => 1, 'body' => '']);
+        $this->assertMirrorMatches();
+    }
+
+    /**
+     * The mirror can drift from the snapshot (it is written, never read): refuse to start when the
+     * row counts differ (ADR 0008 review, finding 6).
+     */
+    public function assertMirrorMatches(): void
+    {
+        $raw = $this->db->table('aforo_snapshot')->where('id', 1)->value('body');
+        $state = SnapshotRepository::decode(is_string($raw) ? $raw : null);
+        $expected = $state === null ? 0 : count($state->store->bookings);
+        $actual = $this->db->table('aforo_bookings')->count();
+        if ($expected !== $actual) {
+            throw new RuntimeException("aforo_bookings has {$actual} rows but the snapshot holds {$expected} bookings: the mirror drifted.");
+        }
     }
 
     /**
@@ -88,14 +103,20 @@ final class MysqlSnapshotRepository implements StateRepository
      */
     private function unit(Closure $work, int $retries): mixed
     {
-        $raw = $this->db->table('aforo_snapshot')->where('id', 1)->lockForUpdate()->value('body');
+        // Precondition: row 1 exists (aforo:prepare). At READ COMMITTED a locking read of a missing
+        // row locks nothing, so two first writers could both "create" it and one update would be lost.
+        $row = $this->db->table('aforo_snapshot')->where('id', 1)->lockForUpdate()->first(['body']);
+        if ($row === null) {
+            throw new RuntimeException('aforo_snapshot row 1 is missing: run php artisan aforo:prepare first.');
+        }
+        $raw = $row->body ?? null;
         $current = SnapshotRepository::decode(is_string($raw) ? $raw : null);
         $before = $current === null ? [] : self::bookingRows($current->store);
         [$state, $result] = $work($current);
         for ($i = 0; $i < $retries; $i++) {
             $state->metrics->inc('aforo_db_retries_total', ['reason' => 'deadlock_or_lock_timeout']);
         }
-        $this->db->table('aforo_snapshot')->upsert([['id' => 1, 'body' => serialize($state)]], ['id'], ['body']);
+        $this->db->table('aforo_snapshot')->where('id', 1)->update(['body' => serialize($state)]);
         $this->mirrorBookings($before, self::bookingRows($state->store));
 
         return $result;
@@ -103,10 +124,11 @@ final class MysqlSnapshotRepository implements StateRepository
 
     private function readCommitted(): void
     {
-        // The `mysql` connection sets it on connect (config/database.php isolation_level).
-        if (! $this->isolationSet && $this->db->getConfig('isolation_level') !== 'READ COMMITTED') {
+        // The `mysql` connection sets it on every connect, so Octane reconnects keep it
+        // (config/database.php isolation_level). Any other connection gets it per unit; no flag is
+        // remembered, since a reconnect would silently drop a session setting.
+        if ($this->db->getConfig('isolation_level') !== 'READ COMMITTED') {
             $this->db->statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
-            $this->isolationSet = true;
         }
     }
 
@@ -129,7 +151,12 @@ final class MysqlSnapshotRepository implements StateRepository
             $new = array_values(array_filter($changed, static fn (array $row): bool => ! isset($before[$row['id']])));
             foreach ($changed as $row) {
                 if (isset($before[$row['id']])) {
-                    $this->db->table('aforo_bookings')->where('id', $row['id'])->update(['status' => $row['status'], 'seats' => $row['seats']]);
+                    $updated = $this->db->table('aforo_bookings')->where('id', $row['id'])->update(['status' => $row['status'], 'seats' => $row['seats']]);
+                    // MySQL counts changed rows: 0 means the row is missing or already held these
+                    // values, i.e. the mirror drifted. Roll the unit back instead of losing the guard.
+                    if ($updated !== 1) {
+                        throw new RuntimeException("aforo_bookings drifted: booking {$row['id']} was not updated.");
+                    }
                 }
             }
             foreach (array_chunk($new, 500) as $rows) {

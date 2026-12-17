@@ -30,6 +30,8 @@ x-app: &app
   cpus: 2
   environment: *app-env
   secrets: [jwt, webhook, mysql_password, app_key]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   tmpfs:
     - /app/storage:uid=10001,gid=10001
     - /app/bootstrap/cache:uid=10001,gid=10001
@@ -44,7 +46,10 @@ services:
     mem_limit: 1g
     # No binary log: every unit rewrites the ~1 MB snapshot row, so the binlog grew by about that
     # much per request (E008). There is no replica to feed; durability stays with the redo log.
-    command: ["--innodb-buffer-pool-size=256M", "--max-connections=300", "--skip-log-bin"]
+    # Lock waits fail after 5 s instead of the default 50 s; with 3 attempts a unit waits at most
+    # about 15 s plus backoff before answering 500 (ADR 0008). Deadlocks are unlikely: every writer
+    # locks the snapshot row first (D6 recorded 0 retries).
+    command: ["--innodb-buffer-pool-size=256M", "--max-connections=300", "--skip-log-bin", "--innodb-lock-wait-timeout=5"]
     environment:
       MYSQL_DATABASE: aforo
       MYSQL_USER: aforo
@@ -90,6 +95,8 @@ services:
     cpus: 2
     environment: *app-env
     secrets: [jwt, webhook, mysql_password, app_key]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /app/storage:uid=82,gid=82
       - /app/bootstrap/cache:uid=82,gid=82

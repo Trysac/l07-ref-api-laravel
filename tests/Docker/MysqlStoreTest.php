@@ -142,3 +142,25 @@ it('retries a unit that hit a deadlock from a fresh read and counts the retry in
     expect($retries[0]['value'] ?? 0)->toBe(1)
         ->and(mysqlConnection()->table('aforo_bookings')->where('id', 'like', 'b-%')->pluck('id')->all())->toBe(['b-2']);
 });
+
+it('refuses a unit when the snapshot row is missing instead of racing to create it (review finding 5)', function () {
+    mysqlConnection()->table('aforo_snapshot')->delete();
+    expect(fn () => $this->runtime->run(fn (): null => null))
+        ->toThrow(RuntimeException::class, 'aforo_snapshot row 1 is missing');
+    expect(mysqlConnection()->table('aforo_snapshot')->count())->toBe(0);
+});
+
+it('rolls back when a mirror update finds no row, and prepare refuses a drifted mirror (review finding 6)', function () {
+    $this->runtime->prepare();
+    $this->runtime->run(function (Aforo $aforo): void {
+        $aforo->store->addBooking(bookingFor('b-1', 'confirmed'));
+    });
+    $db = mysqlConnection();
+    $db->table('aforo_bookings')->where('id', 'b-1')->delete();
+
+    expect(fn () => $this->runtime->run(function (Aforo $aforo): void {
+        $aforo->store->bookings['b-1']->status = 'cancelled';
+    }))->toThrow(RuntimeException::class, 'aforo_bookings drifted');
+    expect($this->runtime->run(fn (Aforo $aforo): string => $aforo->store->bookings['b-1']->status))->toBe('confirmed')
+        ->and(fn () => $this->repo->prepare())->toThrow(RuntimeException::class, 'the mirror drifted');
+});
