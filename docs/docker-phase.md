@@ -111,6 +111,28 @@ k6 in the compose network; the outbox worker running. Peak RSS from `docker stat
 - Caveat: each run registers one user and organization, so later runs (FPM after Octane) see a slightly
   larger snapshot.
 
+### Rerun on the hardened images (2026-12-17, ~18:10)
+
+Same script, rates and limits, on the images rebuilt after the ADR 0008 review (Alpine, `cap_drop: [ALL]`,
+`no-new-privileges`, MySQL lock-wait 5 s, no binlog). Fresh stack; run alone under the conformance lock; the
+laptop at 43-45 % system RAM (the earlier run had other stacks at 92-98 %).
+
+| Target | Octane achieved | Octane p50 / p95 / p99 | FPM achieved | FPM p50 / p95 / p99 |
+|---|---|---|---|---|
+| 10/s | 10.0/s | 47 / 57 / 72 ms | 10.0/s | 54 / 65 / 85 ms |
+| 15/s | 15.0/s | 45 / 69 / 77 ms | 15.0/s | 55 / 80 / 91 ms |
+| 20/s | 20.0/s | 47 / 74 / 88 ms | 20.0/s | 57 / 87 / 99 ms |
+| 25/s | 24.2/s | 419 / 687 / 724 ms | 24.0/s | 471 / 797 / 867 ms |
+| 50/s | 24.3/s | 6.1 / 11.1 / 11.5 s | 24.1/s | 6.2 / 11.2 / 11.7 s |
+| 100/s | 24.2/s | 11.5 / 16.5 / 16.5 s | not run | |
+
+- Max RPS: **~24/s for both** (earlier ~21/s and ~22/s); highest rate with p99 < 250 ms: **20/s for both**
+  (earlier 15/s). Octane is 7-12 ms faster at p50 below saturation; at saturation both are bound by the same
+  snapshot row lock. 0 failed requests in every run.
+- RSS: Octane API **122-166 MiB**; FPM **58-59 MiB** + nginx 13-19 MiB; MySQL 476-505 MiB.
+- The gain over the first run is not attributed to one cause: images, the review fixes and the host load
+  (RAM 43-45 % vs 92-98 %) all changed between the two runs.
+
 ## D5 — Jaeger
 
 `AFORO_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile full up -d`: Jaeger lists the service
@@ -125,6 +147,13 @@ OTLP/HTTP JSON exporter, no SDK. The `vhs` recording of `docker compose up` was 
 waitlistTaken 25 (exact), 0 server errors**; but 57 of 300 requests hit k6's 60 s client timeout (median
 26.9 s, 2.8 requests/s), so the k6 `checks` threshold failed (90.5 %). `aforo_db_retries_total` stayed absent:
 no deadlock or lock-wait retry happened (writers queue on one row lock). Same root cause as E007.
+
+Rerun on the hardened images (2026-12-17, ~18:05, alone under the conformance lock, RAM 43 %): **seatsTaken 50,
+waitlistTaken 25, full 225 (exact), 0 server errors, 0 requests over the 60 s timeout, checks 100 %** (the k6
+threshold passes). Latency: median 9.2 s, p95 18.4 s, max 19.5 s, 15.1 requests/s; the run took ~20 s.
+`aforo_db_retries_total` again absent (0 retries). Peak memory: API 162 MiB, worker 51 MiB, MySQL 524 MiB.
+The race now passes, but the tail is still long (every booking waits on one row lock); as with D4, the change
+against the first run is not attributed to one cause (images, review fixes, host load).
 
 ## D7 — bounded state
 

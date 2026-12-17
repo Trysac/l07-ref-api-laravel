@@ -1,7 +1,7 @@
 # Aforo API Laravel — state
 
 Last update: 2026-12-17 (docker phase D1-D7 run on the laptop: docs/docker-phase.md, ADR 0008; make ci green; repo is PUBLIC)
-Phase: closed — v1.0.2 + docker phase (2026-12-17; D2 contract-full and D6 tail limited by the snapshot design)
+Phase: closed — v1.0.2 + docker phase (2026-12-17; D2 contract-full limited by the snapshot design; D6 passes on the hardened rerun)
 
 ## Estado: CERRADO EN CÓDIGO (2026-12-16)
 
@@ -11,7 +11,7 @@ Código completo y verificado en local (make ci verde: 372 pruebas, conformidad 
 
 - [ ] CI en Linux — ejecutar `make setup && make ci` en una máquina Linux — no hay WSL Ubuntu en el PC principal y no se usa Actions
 - [x] Fase Docker D1-D7 ejecutada el 2026-12-17 (docs/docker-phase.md). Pendiente:
-  - [ ] needs-miguel — propuesta P1 (docs/docker-phase.md): diseño relacional de MySQL (ADR 0001/0002: bloqueo de la fila del evento, lecturas reales de `aforo_bookings`, índices TTL). Hoy ~95 ms por petición bajo un solo bloqueo, techo 21-22 req/s, 57/300 timeouts en D6. Decidir el diseño relacional de MySQL (ADR 0001/0002 tal como se escribió): con el snapshot de ADR 0006 todo pasa por un único bloqueo de fila, ~21 req/s máx.; la capa contract completa (Schemathesis) no termina en tiempo razonable y 57/300 clientes de la carrera k6 superan 60 s (E007)
+  - [ ] needs-miguel — propuesta P1 (docs/docker-phase.md): diseño relacional de MySQL (ADR 0001/0002: bloqueo de la fila del evento, lecturas reales de `aforo_bookings`, índices TTL). Hoy ~95 ms por petición bajo un solo bloqueo, techo 21-22 req/s, 57/300 timeouts en D6 (repetición con imágenes endurecidas: techo ~24 req/s, p99 < 250 ms hasta 20 req/s, carrera 0 timeouts y máx. 19,5 s). Decidir el diseño relacional de MySQL (ADR 0001/0002 tal como se escribió): con el snapshot de ADR 0006 todo pasa por un único bloqueo de fila, ~21 req/s máx.; la capa contract completa (Schemathesis) no termina en tiempo razonable y 57/300 clientes de la carrera k6 superan 60 s (E007)
   - [ ] Compactar el disco de datos de Docker Desktop (no es disperso; el espacio liberado dentro de Docker no vuelve a Windows)
 - [ ] Revisión independiente pendiente — la lanza la sesión padre; este repo no incluye `docs/review/independent-review-*.md` — la revisión debe venir de un revisor distinto
 - [ ] Preparación de publicación: licencia (MIT o Apache-2.0), reescribir historial o publicar sin historial — ver odd/tasks/public-prep.md P4-P6 — la visibilidad y la licencia son decisión de Miguel (el repo ya es PUBLIC; no se cambió)
@@ -37,4 +37,4 @@ none
 | Block | Content | Status | Verify |
 |---|---|---|---|
 | B1 | Full Aforo contract 2.0.0 in Laravel 13 on SQLite (local-lite), green on the conformance suite | done (v1.0.1) | `python scripts/run_ci.py ci && python scripts/run_ci.py e2e` |
-| DP | Docker phase (MySQL 8.4, image, ZAP, Octane vs FPM bench, MySQL race, bounded state) | done with limits (D2 full contract, D6 tail: needs-miguel) | `docs/docker-phase.md` |
+| DP | Docker phase (MySQL 8.4, image, ZAP, Octane vs FPM bench, MySQL race, bounded state) | done with limits (D2 full contract: needs-miguel; D6 passes on rerun) | `docs/docker-phase.md` |
