@@ -19,3 +19,6 @@
 - Closure pass on a fresh clone of `main` (a559a68). gitleaks clean over the full history; semgrep 4 findings accepted in docs/security-notes.md (unserialize already uses an allow-list).
 - `composer audit` and osv-scanner flagged 13 advisories in laravel/framework, guzzle and nesbot/carbon; updated (laravel/framework ^13.46) and `make ci` re-run green (372 tests, conformance 273/273). The Hurl `cmd.exe` 8191-character limit was avoided with `hurl.exe` on PATH.
 - `portfolio.yaml` fixed to pass the hub validator. STATE.md and the checklist corrected: the repo is public.
+
+## 2026-12-17 (docker phase, laptop)
+- `make ci` was red at composer-audit: guzzlehttp/guzzle 8.8.0 (GHSA-jxpx-53gf-mvvw, high). `composer update guzzlehttp/guzzle --with-dependencies` moved guzzle to 8.8.1 and guzzlehttp/psr7 to 3.7.0; audit clean, `make ci` green again (E003).

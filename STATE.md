@@ -1,6 +1,6 @@
 # Aforo API Laravel — state
 
-Last update: 2026-12-16 (closure v1.0.2; contract 2.0.0, full conformance 379/379; make ci green on the closure checkout; repo is PUBLIC)
+Last update: 2026-12-17 (guzzle 8.8.1 for GHSA-jxpx-53gf-mvvw, make ci green again; docker phase D1-D7 in progress on the laptop; repo is PUBLIC)
 Phase: closed — v1.0.2 (phases 1-4 done; code closed 2026-12-16; docker phase waits on Miguel)
 
 ## Estado: CERRADO EN CÓDIGO (2026-12-16)
@@ -17,6 +17,9 @@ Código completo y verificado en local (make ci verde: 372 pruebas, conformidad 
 
 ## Blocked
 none
+
+## 2026-12-17
+- composer-audit was red (guzzlehttp/guzzle 8.8.0, GHSA-jxpx-53gf-mvvw, high): updated to 8.8.1 (+ guzzlehttp/psr7 3.7.0); audit clean, make ci green (devlog E003).
 
 ## Next step
 - Docker phase: odd/tasks/docker-phase.md D1-D7 (listed under Falta); bring up only what is in use and `docker compose down` after.
