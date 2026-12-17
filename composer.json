@@ -9,6 +9,7 @@
         "php": "^8.3",
         "firebase/php-jwt": "^7.2",
         "laravel/framework": "^13.46",
+        "laravel/octane": "^2.28",
         "laravel/tinker": "^3.0"
     },
     "require-dev": {

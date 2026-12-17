@@ -27,14 +27,28 @@ Artisan::command('aforo:work {--once : Run one polling step and exit}', function
     if (! $this->option('once')) {
         $worker->recover();
     }
+    $pruned = 0.0;
     do {
+        if (! $this->option('once') && microtime(true) - $pruned >= 60) { // bounded state (docker phase D7)
+            $runtime->prune((int) config('aforo.audit_retention_days'));
+            $pruned = microtime(true);
+        }
         if ($worker->step() === 0 && ! $this->option('once')) {
             usleep(250_000);
         }
     } while (! $this->option('once'));
 
     return 0;
-})->purpose('Send due webhook deliveries (the transactional outbox worker)');
+})->purpose('Send due webhook deliveries (the transactional outbox worker); prunes expired state every minute');
+
+Artisan::command('aforo:prune', function (): int {
+    $runtime = AforoRuntime::fromConfig();
+    $runtime->assertConfigured();
+    $counts = $runtime->prune((int) config('aforo.audit_retention_days'));
+    $this->info('Pruned: '.json_encode($counts));
+
+    return 0;
+})->purpose('Drop expired idempotency records, refresh tokens and old audit entries (bounded state)');
 
 Artisan::command('aforo:serve {--host=127.0.0.1} {--port=20780}', function (): int {
     $host = $this->option('host');
@@ -45,6 +59,11 @@ Artisan::command('aforo:serve {--host=127.0.0.1} {--port=20780}', function (): i
         return 1;
     }
     $port = (int) $port;
+    if (config('aforo.test_mode') && ! config('aforo.test_bind_any') && ! AforoRuntime::isLoopback($host)) {
+        $this->error('Test mode serves loopback only (set AFORO_TEST_BIND_ANY=true for an isolated network).');
+
+        return 1;
+    }
     $this->info("Aforo API listening on http://{$host}:{$port}");
     (new LoopbackServer(app(Kernel::class), public_path('index.php')))->serve($host, $port);
 })->purpose('Serve the API on loopback, one worker (local-lite, ADR 0007)');

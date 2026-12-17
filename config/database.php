@@ -51,7 +51,10 @@ return [
             'port' => env('DB_PORT', '3306'),
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),
-            'password' => env('DB_PASSWORD', ''),
+            // DB_PASSWORD_FILE: a compose secret (docker phase D2, ADR 0008).
+            'password' => env('DB_PASSWORD') ?? (is_string($file = env('DB_PASSWORD_FILE')) && is_readable($file) ? trim((string) file_get_contents($file)) : ''),
+            // Set by the connector on connect: the Aforo MySQL store runs at READ COMMITTED (ADR 0001).
+            'isolation_level' => env('DB_ISOLATION_LEVEL', 'READ COMMITTED'),
             'unix_socket' => env('DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
             'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),

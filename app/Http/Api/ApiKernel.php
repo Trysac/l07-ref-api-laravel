@@ -12,6 +12,7 @@ use App\Application\Request\Reply;
 use App\Http\RateLimit\RateLimiter;
 use App\Infrastructure\Persistence\AppState;
 use App\Infrastructure\Runtime\AforoRuntime;
+use App\Infrastructure\Telemetry\OtlpTraceExporter;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -34,10 +35,14 @@ final class ApiKernel
 
     private static ?Router $router = null;
 
+    /** The matched route template, for the trace span name. */
+    private string $template = 'unmatched';
+
     public function __construct(private readonly AforoRuntime $runtime) {}
 
     public function handle(Request $request): Response
     {
+        $startNs = (int) (microtime(true) * 1e9);
         $requestId = self::requestId($request->headers->get('X-Request-Id'));
         [$traceId, $traceparent] = self::trace($request->headers->get('traceparent'));
         $headers = [];
@@ -49,6 +54,8 @@ final class ApiKernel
 
         try {
             $reply = $this->runtime->run(fn (Aforo $aforo, AppState $state): Reply => $this->process($request, $ctx, $aforo, $state));
+        } catch (ProblemError $error) { // raised by the store itself, e.g. the MySQL active_key index (ADR 0002)
+            $reply = self::problem($error, $ctx);
         } catch (Throwable $error) {
             report($error);
             $reply = self::problem(new ProblemError('internal-error'), $ctx);
@@ -57,8 +64,27 @@ final class ApiKernel
         $reply->headers['X-Request-Id'] = $requestId;
         $reply->headers['traceparent'] = $traceparent;
         $reply->headers['X-Content-Type-Options'] = 'nosniff';
+        $this->exportSpan($request, $traceparent, $startNs, $reply->status);
 
         return self::toResponse($reply);
+    }
+
+    /** One OTLP server span per request when OTEL_EXPORTER_OTLP_ENDPOINT is set (docker phase D5). */
+    private function exportSpan(Request $request, string $traceparent, int $startNs, int $status): void
+    {
+        $endpoint = (string) config('aforo.otel_endpoint');
+        if ($endpoint === '') {
+            return;
+        }
+        [, $traceId, $spanId] = explode('-', $traceparent);
+        $sent = (string) $request->headers->get('traceparent', '');
+        $parent = preg_match('/^00-'.$traceId.'-([0-9a-f]{16})-/', $sent, $m) === 1 ? $m[1] : null;
+        $exporter = new OtlpTraceExporter($endpoint, (string) config('aforo.otel_service'));
+        $payload = $exporter->payload($traceId, $spanId, $parent, $request->getMethod().' '.$this->template, $startNs, (int) (microtime(true) * 1e9), $status, [
+            'http.request.method' => $request->getMethod(), 'http.route' => $this->template,
+            'url.path' => $request->getPathInfo(), 'http.response.status_code' => $status,
+        ]);
+        app()->terminating(static fn () => $exporter->send($payload));
     }
 
     private function process(Request $request, Context $ctx, Aforo $aforo, AppState $state): Reply
@@ -68,7 +94,7 @@ final class ApiKernel
         $template = 'unmatched';
         try {
             $route = $this->route($request, $ctx->path);
-            $template = $route->template;
+            $template = $this->template = $route->template;
             $raw = $request->getContent();
             if (strlen($raw) > self::MAX_BODY) {
                 throw new ProblemError('payload-too-large');

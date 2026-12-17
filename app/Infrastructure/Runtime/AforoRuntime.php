@@ -11,7 +11,9 @@ use App\Infrastructure\Contract\ProblemCatalog;
 use App\Infrastructure\Contract\SchemaValidator;
 use App\Infrastructure\Ids\Uuid7Generator;
 use App\Infrastructure\Persistence\AppState;
+use App\Infrastructure\Persistence\MysqlSnapshotRepository;
 use App\Infrastructure\Persistence\SnapshotRepository;
+use App\Infrastructure\Persistence\StateRepository;
 use App\Infrastructure\Security\Argon2Hasher;
 use App\Infrastructure\Security\Es256Issuer;
 use App\Infrastructure\Security\HmacSigner;
@@ -20,6 +22,7 @@ use App\Infrastructure\Time\AppClock;
 use App\Infrastructure\Webhooks\GlobalUrlPolicy;
 use App\Infrastructure\Webhooks\NullNotifier;
 use Closure;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -38,17 +41,15 @@ final class AforoRuntime
 
     private static ?SchemaValidator $validator = null;
 
-    private readonly SnapshotRepository $repository;
-
     public function __construct(
-        string $dbPath,
+        private readonly StateRepository $repository,
         public readonly bool $testMode,
         private readonly ?string $clockFixed,
         private readonly ?string $jwtKeyFile,
         private readonly ?string $webhookKey,
-    ) {
-        $this->repository = new SnapshotRepository($dbPath);
-    }
+        private readonly string $addr = '127.0.0.1',
+        private readonly bool $testBindAny = false,
+    ) {}
 
     public static function fromConfig(): self
     {
@@ -56,12 +57,32 @@ final class AforoRuntime
         $text = static fn (string $key): ?string => is_string($value = config('aforo.'.$key)) && $value !== '' ? $value : null;
 
         return new self(
-            (string) config('aforo.db_path'),
+            self::repositoryFromConfig(),
             $testMode,
             $testMode ? $text('clock_fixed') : null,
             $text('jwt_private_key_file'),
             $text('webhook_secret_key'),
+            (string) config('aforo.addr'),
+            (bool) config('aforo.test_bind_any'),
         );
+    }
+
+    /** SQLite file (local-lite, ADR 0006) or MySQL 8.4 (compose stack, ADR 0008). */
+    public static function repositoryFromConfig(): StateRepository
+    {
+        return match ($driver = (string) config('aforo.db_driver')) {
+            'sqlite', '' => new SnapshotRepository((string) config('aforo.db_path')),
+            'mysql' => new MysqlSnapshotRepository(DB::connection('mysql')),
+            default => throw new RuntimeException("AFORO_DB_DRIVER must be sqlite or mysql, not '{$driver}'."),
+        };
+    }
+
+    /** Loopback addresses test mode may listen on without AFORO_TEST_BIND_ANY. */
+    public static function isLoopback(string $addr): bool
+    {
+        $addr = trim($addr, '[]');
+
+        return $addr === 'localhost' || $addr === '::1' || str_starts_with($addr, '127.');
     }
 
     public static function contractPath(string $file): string
@@ -80,9 +101,15 @@ final class AforoRuntime
         return self::$problems ??= ProblemCatalog::fromFile(self::contractPath('problems.json'));
     }
 
-    /** Outside test mode the signing and sealing keys must come from the environment. */
+    /**
+     * Outside test mode the signing and sealing keys must come from the environment; test mode
+     * listens on loopback only unless AFORO_TEST_BIND_ANY opts in (isolated container network).
+     */
     public function assertConfigured(): void
     {
+        if ($this->testMode && ! $this->testBindAny && ! self::isLoopback($this->addr)) {
+            throw new RuntimeException('AFORO_TEST_MODE requires a loopback AFORO_ADDR (or AFORO_TEST_BIND_ANY=true on an isolated network).');
+        }
         if (! $this->testMode && ($this->jwtKeyFile === null || $this->webhookKey === null)) {
             throw new RuntimeException('AFORO_JWT_PRIVATE_KEY_FILE and AFORO_WEBHOOK_SECRET_KEY are required outside test mode.');
         }
@@ -118,6 +145,16 @@ final class AforoRuntime
 
             return [$state, $result];
         });
+    }
+
+    /**
+     * Bounded state (docker phase D7): drops expired records under the write lock.
+     *
+     * @return array{idempotency: int, refreshTokens: int, revokedFamilies: int, audit: int}
+     */
+    public function prune(int $auditRetentionDays): array
+    {
+        return $this->run(static fn (Aforo $aforo): array => $aforo->store->prune($aforo->now(), $auditRetentionDays));
     }
 
     /** @return array{0: Aforo, 1: Uuid7Generator} */

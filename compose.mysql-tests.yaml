@@ -1,0 +1,4 @@
+# Pest `requires-docker` group (D2): publishes MySQL on 127.0.0.1:20793 for the host test run.
+services:
+  mysql:
+    ports: ["127.0.0.1:20793:3306"]

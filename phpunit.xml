@@ -14,7 +14,15 @@
         <testsuite name="Arch">
             <directory>tests/Arch</directory>
         </testsuite>
+        <testsuite name="Docker">
+            <directory>tests/Docker</directory>
+        </testsuite>
     </testsuites>
+    <groups>
+        <exclude>
+            <group>requires-docker</group>
+        </exclude>
+    </groups>
     <source>
         <include>
             <directory>app</directory>

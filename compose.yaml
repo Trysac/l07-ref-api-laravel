@@ -1,0 +1,123 @@
+# Docker phase (odd/tasks/docker-phase.md, ADR 0008): the API on Octane (FrankenPHP) with its
+# outbox worker on MySQL 8.4. Images pinned by tag and digest (docs/docker-phase.md). Ports stay on
+# 127.0.0.1 inside the 20700-20799 block: 20790 API, 20792 nginx+FPM (bench), 20796 Jaeger UI.
+#
+#   python scripts/compose_secrets.py                     # random secrets in deploy/secrets/ (git-ignored)
+#   docker compose up -d --wait                           # production-like: mysql, api, worker
+#   docker compose -f compose.yaml -f compose.test.yaml up -d --wait   # test mode (conformance)
+#   docker compose --profile bench up -d --wait           # + PHP-FPM and nginx for the D4 bench
+#   docker compose --profile full up -d --wait            # + Jaeger (OTLP traces, D5)
+name: l07-aforo
+
+x-app-env: &app-env
+  AFORO_DB_DRIVER: mysql
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_DATABASE: aforo
+  DB_USERNAME: aforo
+  DB_PASSWORD_FILE: /run/secrets/mysql_password
+  AFORO_JWT_PRIVATE_KEY_FILE: /run/secrets/jwt
+  AFORO_WEBHOOK_SECRET_KEY_FILE: /run/secrets/webhook
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${AFORO_OTLP_ENDPOINT:-}
+  OTEL_SERVICE_NAME: aforo-l07
+
+x-app: &app
+  build: { context: ., target: octane }
+  image: l07-aforo:docker-phase
+  read_only: true
+  mem_limit: 512m
+  cpus: 2
+  environment: *app-env
+  secrets: [jwt, webhook, mysql_password]
+  tmpfs:
+    - /app/storage:uid=10001,gid=10001
+    - /app/bootstrap/cache:uid=10001,gid=10001
+    - /tmp:uid=10001,gid=10001
+    - /config:uid=10001,gid=10001
+    - /data:uid=10001,gid=10001
+  networks: [aforo]
+
+services:
+  mysql:
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    mem_limit: 1g
+    command: ["--innodb-buffer-pool-size=256M", "--max-connections=300"]
+    environment:
+      MYSQL_DATABASE: aforo
+      MYSQL_USER: aforo
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    secrets: [mysql_password, mysql_root_password]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/mysql/init.sql:/docker-entrypoint-initdb.d/10-aforo-test.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uaforo -p\"$$(cat /run/secrets/mysql_password)\" --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+      start_period: 20s
+    networks: [aforo]
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      AFORO_PREPARE: "true"
+    ports: ["127.0.0.1:20790:8080"]
+    depends_on:
+      mysql: { condition: service_healthy }
+
+  worker:
+    <<: *app
+    mem_limit: 256m
+    cpus: 0.5
+    command: ["php", "artisan", "aforo:work"]
+    healthcheck: { disable: true }
+    depends_on:
+      api: { condition: service_healthy }
+
+  # D4 bench: the same code on PHP-FPM behind nginx, against the same MySQL.
+  fpm:
+    build: { context: ., target: fpm }
+    image: l07-aforo-fpm:docker-phase
+    profiles: [bench]
+    read_only: true
+    mem_limit: 512m
+    cpus: 2
+    environment: *app-env
+    secrets: [jwt, webhook, mysql_password]
+    tmpfs:
+      - /app/storage:uid=33,gid=33
+      - /app/bootstrap/cache:uid=33,gid=33
+      - /tmp:uid=33,gid=33
+    networks: [aforo]
+    depends_on:
+      api: { condition: service_healthy }
+  nginx:
+    image: nginx:1.30.9@sha256:2ece2c0e9b7e6585b9877609bb3d843d8fd336abc61a05b5b11661e313fdc442
+    profiles: [bench]
+    mem_limit: 64m
+    volumes: ["./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["127.0.0.1:20792:8080"]
+    networks: [aforo]
+    depends_on: [fpm]
+
+  jaeger:
+    image: jaegertracing/jaeger:2.11.0@sha256:b585df1b6299bbbd16bf7c679da30389349736e4b6bc8f4f500142a75bf26ca8
+    profiles: [full]
+    mem_limit: 256m
+    ports: ["127.0.0.1:20796:16686"]
+    networks: [aforo]
+
+networks:
+  aforo: {}
+
+volumes:
+  mysql-data: {}
+
+secrets:
+  jwt: { file: ./deploy/secrets/jwt.pem }
+  webhook: { file: ./deploy/secrets/webhook.key }
+  mysql_password: { file: ./deploy/secrets/mysql.password }
+  mysql_root_password: { file: ./deploy/secrets/mysql-root.password }

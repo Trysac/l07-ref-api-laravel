@@ -56,10 +56,16 @@ final class RateLimiter
         return new RateLimitDecision($allowed, $remaining, $reset, $headers);
     }
 
-    /** @return array<string, array{0: float, 1: int}> */
+    /**
+     * The open windows; elapsed ones are dropped so the stored state stays bounded (docker phase D7).
+     *
+     * @return array<string, array{0: float, 1: int}>
+     */
     public function windows(): array
     {
-        return $this->windows;
+        $current = ($this->now)();
+
+        return array_filter($this->windows, fn (array $w): bool => $current - $w[0] < $this->window);
     }
 
     /** @param  array<string, array{0: float, 1: int}>  $windows */

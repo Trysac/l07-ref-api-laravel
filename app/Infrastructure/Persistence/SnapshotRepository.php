@@ -20,7 +20,7 @@ use Throwable;
  * Every request and every worker step runs inside `BEGIN IMMEDIATE`, so the web process and
  * the outbox worker never interleave writes. `:memory:` keeps the snapshot in this process.
  */
-final class SnapshotRepository
+final class SnapshotRepository implements StateRepository
 {
     /** Every class a snapshot may hold; anything else decodes inert (no gadget chains). */
     private const ALLOWED = [
@@ -66,9 +66,6 @@ final class SnapshotRepository
     }
 
     /**
-     * Runs $work with the current state (null when none exists yet) under the write lock and
-     * saves the state it returns.
-     *
      * @template T
      *
      * @param  Closure(?AppState): array{0: AppState, 1: T}  $work
@@ -123,7 +120,7 @@ final class SnapshotRepository
         return $pdo;
     }
 
-    private static function decode(?string $raw): ?AppState
+    public static function decode(?string $raw): ?AppState
     {
         if ($raw === null || $raw === '') {
             return null;
