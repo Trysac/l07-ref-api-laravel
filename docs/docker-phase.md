@@ -61,6 +61,11 @@ docker compose -p l07-aforo --profile bench --profile full down -v  # teardown
   - full profile on the first (bookworm) image: acceptance 63/63, security 148/148, webhooks 6/6,
     **race 5/5 with 300 clients on 50 seats**; the full contract layer (Schemathesis) ran at about 4 requests/s
     and was stopped after 46 min so the shared lock was not held longer (E007);
+  - full contract layer alone, capped at 28 min under the lock (rebuilt image at ca9f820, test mode, fresh
+    stack): **killed at the cap, no verdict**. 18,894 requests in 1,684 s, **11.2 req/s** on average, falling
+    from ~9.5-16/s in the first 7 min to ~5-10/s at the end as the snapshot grew; 2,468 2xx, 16,450 4xx, **0 5xx**
+    (from `/metrics`). The earlier SQLite run needed 1,680 s for this layer; on MySQL it does not finish within
+    the cap. Known limit of the snapshot design (E010, proposal P1);
   - fast profile on the final (Alpine) image: **273/273** (acceptance 63, security 148, webhooks 6, race 5,
     contract 51).
 - Why it is slow (E007, measured in the container): the state is one ~1.2 MB serialized row; per unit the
@@ -78,7 +83,8 @@ Production-like stack (no test mode), `zap-api-scan.py` from the compose network
 the replacer). 61 imported URLs, 9 min 6 s. **0 High**, 1 Medium, 1 Low; FAIL 0, WARN 2, PASS 118.
 - Medium: Cross-Domain Misconfiguration (10098), `Access-Control-Allow-Origin: *` on 5 `/api/v1/*` URLs,
   from Laravel's default `HandleCors`. The spec says CORS is off by default: removed (E009, feature test).
-  The rescan on a rebuilt image was **not run**: no image builds while C: is under 20 GB free.
+- **Rescan after the fix** (rebuilt image at ca9f820, `cap_drop: [ALL]`, `no-new-privileges`, same setup,
+  9 min 36 s): **0 High, 0 Medium, 1 Low** (90004 on 5 responses); FAIL 0, WARN 1, PASS 119.
 - Low: Cross-Origin-Resource-Policy missing (90004) on 5 responses (as on L02/L04).
 - Informational: expected 4xx, authentication request, the calendar feed token in the URL (by contract),
   non-storable content.
@@ -134,7 +140,10 @@ no deadlock or lock-wait retry happened (writers queue on one row lock). Same ro
 Independent fresh-context review: approved with observations, no blockers; 11 findings applied (see the
 ADR's Review section): missing snapshot row now refused, mirror drift rolls back and blocks `aforo:prepare`,
 `--innodb-lock-wait-timeout=5` (worst case ~15 s plus backoff over 3 attempts), `cap_drop: [ALL]` and
-`no-new-privileges`. Not yet run on Docker: the two new requires-docker tests and the compose changes.
+`no-new-privileges`. Run on Docker after the 16:55 reset: Pest `requires-docker` **8/8** (the 6 earlier
+plus the missing-row and mirror-drift tests); the stack starts healthy with `cap_drop: [ALL]` and
+`no-new-privileges` on FrankenPHP (api, worker) and php-fpm (readyz 200 through nginx); MySQL reports
+`innodb_lock_wait_timeout` 5 and `log_bin` 0. Trivy on the rebuilt images: still 0 High/Critical.
 
 ## Proposal for Miguel: relational MySQL design (needs-miguel)
 

@@ -72,5 +72,5 @@
   9. (nit) `cap_drop: [ALL]`, `no-new-privileges` → added to the app and fpm services.
   10. (nit) 6+13+18+12 ≠ 95 ms; E007 vs D4 rates → accounted for here and in docs/docker-phase.md.
   11. (nit) session SET remembered per object → removed; the connector config sets it on every connect.
-  The requires-docker tests for 5 and 6 and the compose changes (7, 9) still need a run on Docker
-  (Docker was being reset when the fixes landed).
+  Verified on Docker the same day: requires-docker 8/8 (tests for 5 and 6 included); the stack is
+  healthy with `cap_drop: [ALL]` and `no-new-privileges`; MySQL reports lock-wait 5 s and no binlog.
