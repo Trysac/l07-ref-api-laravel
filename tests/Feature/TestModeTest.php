@@ -19,3 +19,10 @@ it('answers the test-mode routes with not-found outside test mode', function (st
     ['GET', '/__test__/fingerprint'],
     ['POST', '/__test__/users'],
 ]);
+
+it('sends no CORS headers, as the spec says CORS is off by default (docker phase D3)', function () {
+    $this->withHeaders(['Origin' => 'https://evil.example'])->getJson('/api/v1/me')
+        ->assertHeaderMissing('Access-Control-Allow-Origin');
+    $this->call('OPTIONS', '/api/v1/auth/login', [], [], [], ['HTTP_ORIGIN' => 'https://evil.example', 'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST'])
+        ->assertHeaderMissing('Access-Control-Allow-Origin');
+});

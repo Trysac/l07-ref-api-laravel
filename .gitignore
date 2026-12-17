@@ -45,3 +45,4 @@ devlog/ci.pending.jsonl
 .atl/
 __pycache__/
 /deploy/secrets/
+/public/frankenphp-worker.php

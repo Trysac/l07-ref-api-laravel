@@ -46,7 +46,12 @@ final class SnapshotRepository implements StateRepository
 
     private static ?string $memory = null;
 
+    private const CHECKPOINT_EVERY = 100;
+
     private ?PDO $pdo = null;
+
+    /** Commits in this process (one repository is built per request). */
+    private static int $commits = 0;
 
     public function __construct(private readonly string $path) {}
 
@@ -84,11 +89,19 @@ final class SnapshotRepository implements StateRepository
         try {
             $statement = $pdo->query('SELECT body FROM aforo_snapshot WHERE id = 1');
             $raw = $statement === false ? false : $statement->fetchColumn();
+            if ($statement !== false) {
+                $statement->closeCursor();
+            }
             [$state, $result] = $work(self::decode(is_string($raw) ? $raw : null));
             $save = $pdo->prepare('INSERT INTO aforo_snapshot (id, body) VALUES (1, :body) ON CONFLICT (id) DO UPDATE SET body = excluded.body');
             $save->bindValue(':body', serialize($state), PDO::PARAM_LOB);
             $save->execute();
             $pdo->exec('COMMIT');
+            // Every unit rewrites the whole snapshot: truncate the WAL now and then so it stays
+            // bounded (E005: 760 MB after one conformance run). Best effort; busy is fine.
+            if (++self::$commits % self::CHECKPOINT_EVERY === 0) {
+                $pdo->exec('PRAGMA wal_checkpoint(TRUNCATE)');
+            }
 
             return $result;
         } catch (Throwable $error) {

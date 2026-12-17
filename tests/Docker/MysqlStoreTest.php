@@ -78,7 +78,7 @@ it('mirrors bookings and lets the active_key index reject a second active bookin
     expect(fn () => $this->runtime->run(function (Aforo $aforo): void {
         $aforo->store->addBooking(bookingFor('b-2', 'waitlisted'));
     }))->toThrow(ProblemError::class, 'booking-exists');
-    expect($db->table('aforo_bookings')->count())->toBe(1)
+    expect($db->table('aforo_bookings')->where('id', 'like', 'b-%')->count())->toBe(1) // the seed's bookings are mirrored too
         ->and($this->runtime->run(fn (Aforo $aforo): bool => isset($aforo->store->bookings['b-2'])))->toBeFalse();
 
     // Cancelled rows leave the index (NULL key), so the user may book again.
@@ -86,7 +86,7 @@ it('mirrors bookings and lets the active_key index reject a second active bookin
         $aforo->store->bookings['b-1']->status = 'cancelled';
         $aforo->store->addBooking(bookingFor('b-3', 'confirmed'));
     });
-    expect($db->table('aforo_bookings')->whereNull('active_key')->pluck('id')->all())->toBe(['b-1'])
+    expect($db->table('aforo_bookings')->where('id', 'like', 'b-%')->whereNull('active_key')->pluck('id')->all())->toBe(['b-1'])
         ->and($db->table('aforo_bookings')->where('active_key', 'event-1:user-1')->value('id'))->toBe('b-3');
 });
 
@@ -140,5 +140,5 @@ it('retries a unit that hit a deadlock from a fresh read and counts the retry in
     $metrics = $this->runtime->run(fn (Aforo $aforo): array => $aforo->metrics->counters);
     $retries = array_values(array_filter($metrics, fn (array $c): bool => $c['name'] === 'aforo_db_retries_total'));
     expect($retries[0]['value'] ?? 0)->toBe(1)
-        ->and(mysqlConnection()->table('aforo_bookings')->pluck('id')->all())->toBe(['b-2']);
+        ->and(mysqlConnection()->table('aforo_bookings')->where('id', 'like', 'b-%')->pluck('id')->all())->toBe(['b-2']);
 });

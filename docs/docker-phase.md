@@ -8,10 +8,10 @@ anything not run says so. Design: ADR 0008.
 
 | Use | Image |
 |---|---|
-| Runtime (Octane, FrankenPHP worker mode) | `dunglas/frankenphp:1.14.2-php8.4-bookworm@sha256:21ea814d9cbe65d779bc3f5275af30a5bee498e26fa0b40541189ca249cadab0` |
-| Runtime (PHP-FPM, D4 bench) | `php:8.4.29-fpm-bookworm@sha256:b0af7be55d0572412ab981faace61e4eae6798130642a08994e7d2be16677353` |
+| Runtime (Octane, FrankenPHP worker mode) | `dunglas/frankenphp:1.14.2-php8.4-alpine@sha256:31081c3d0c628a22b6cb50a9ec1424aa9e8087d2079a680fc3c214dc7893634a` |
+| Runtime (PHP-FPM, D4 bench) | `php:8.4.29-fpm-alpine3.25@sha256:59e30273cbfe476a1f9aa44a99f5ea7f4b121d1fb5879dad4d0440d331692e58` |
 | Vendor stage | `composer:2.11.4@sha256:513292111b748cce9a7a781a50a2a8d8cdffbb7d846d8c9434fa6ef43068e818` |
-| Edge for FPM (D4 bench) | `nginx:1.30.9@sha256:2ece2c0e9b7e6585b9877609bb3d843d8fd336abc61a05b5b11661e313fdc442` |
+| Edge for FPM (D4 bench) | `nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce` |
 | Database | `mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac` |
 | Traces (profile `full`, D5) | `jaegertracing/jaeger:2.11.0@sha256:b585df1b6299bbbd16bf7c679da30389349736e4b6bc8f4f500142a75bf26ca8` |
 | Trivy (D1) | `aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36` |
@@ -30,6 +30,102 @@ AFORO_TEST_MYSQL_PORT=20793 vendor/bin/pest --group=requires-docker
 docker compose -p l07-aforo --profile bench --profile full down -v  # teardown
 ```
 
-## Results
+## D1 — image
 
-Filled in task by task below.
+- `Dockerfile` target `octane`: FrankenPHP 1.14.2 (Alpine 3.25), `octane:frankenphp` with 4 workers, user
+  `aforo` (10001), `setcap -r` on the binary, read-only root with tmpfs for storage, cache, Caddy config
+  and data; APP_KEY, JWT key, webhook key and MySQL password come from compose secrets (`*_FILE`).
+  Target `fpm` (bench only): php 8.4.29-fpm-alpine3.25, `www-data`, static pool of 4.
+- Sizes (`docker image ls`): **447 MB** (octane), **218 MB** (fpm). Cold build of both about 4 min 45 s.
+- Trivy 0.77.0 `image --severity HIGH,CRITICAL`: **0** on both (Alpine packages, `vendor/composer/installed.json`,
+  the FrankenPHP Go binary). The first build on the bookworm variants had **193 High + 4 Critical** each
+  (182 without a Debian fix), so the bases moved to Alpine (E006).
+- Trivy `fs` on the repository (vuln, secret, misconfig; `.aforo-spec`, `reports`, `vendor`, `deploy/secrets`,
+  `storage` skipped): **0** (`composer.lock` 0, `Dockerfile` 0).
+- Fixes on the way: Octane needs `pcntl` and an APP_KEY (the encrypter is warmed at boot), and copies
+  `public/frankenphp-worker.php` at start, which a read-only root refuses: the vendor stage copies the stub.
+
+## D2 — MySQL 8.4 (ADR 0008)
+
+- `MysqlSnapshotRepository`: READ COMMITTED (connection `isolation_level`), `lockForUpdate()` on the snapshot
+  row, `aforo_bookings` mirror with the stored generated column `active_key` and its UNIQUE index, 3 attempts on
+  deadlock or lock-wait timeout, counted in `aforo_db_retries_total`. MySQL runs with `--skip-log-bin` (E008).
+- Pest `requires-docker` group (`tests/Docker/MysqlStoreTest.php`, database `aforo_test`): **6/6 passed** in 8 s:
+  READ-COMMITTED session; `active_key` is `STORED GENERATED` with a unique index; a second active booking of
+  the same user and event is refused by the index (`409 booking-exists`, whole unit rolled back) while a
+  cancelled one leaves the index; a second `lockForUpdate()` writer waits (1205 after 1 s); no gap lock at
+  READ COMMITTED (an insert into a locked empty range does not wait); a unit that hit a (simulated) 1213
+  deadlock is retried from a fresh read and counted once in `/metrics`.
+- Conformance against the compose stack (test mode, `AFORO_TEST_BIND_ANY=true`, port on 127.0.0.1:20790,
+  receiver through `host.docker.internal:29101`):
+  - full profile on the first (bookworm) image: acceptance 63/63, security 148/148, webhooks 6/6,
+    **race 5/5 with 300 clients on 50 seats**; the full contract layer (Schemathesis) ran at about 4 requests/s
+    and was stopped after 46 min so the shared lock was not held longer (E007);
+  - fast profile on the final (Alpine) image: **273/273** (acceptance 63, security 148, webhooks 6, race 5,
+    contract 51).
+- Why it is slow (E007, measured in the container): the state is one ~1.2 MB serialized row; per unit the
+  locked read takes ~6 ms, the write ~13 ms, `unserialize` ~18 ms and `serialize` ~12 ms, about 95 ms for an
+  empty unit, and every request is one unit under the same row lock.
+
+## D3 — OWASP ZAP API scan
+
+Production-like stack (no test mode), `zap-api-scan.py` from the compose network, OpenAPI from
+`/openapi.json`, authenticated as a user registered through the API that owns one organization (Bearer via
+the replacer). 61 imported URLs, 9 min 6 s. **0 High**, 1 Medium, 1 Low; FAIL 0, WARN 2, PASS 118.
+- Medium: Cross-Domain Misconfiguration (10098), `Access-Control-Allow-Origin: *` on 5 `/api/v1/*` URLs,
+  from Laravel's default `HandleCors`. The spec says CORS is off by default: removed (E009, feature test).
+  The rescan on a rebuilt image was **not run**: no image builds while C: is under 20 GB free.
+- Low: Cross-Origin-Resource-Policy missing (90004) on 5 responses (as on L02/L04).
+- Informational: expected 4xx, authentication request, the calendar feed token in the URL (by contract),
+  non-storable content.
+
+## D4 — Octane (FrankenPHP) vs PHP-FPM + nginx
+
+`bench/k6-read.js` (same profile as L04): constant arrival rate for 20 s, authenticated list of one
+organization's events with one owner token (the per-user quota answers most requests 429; every request
+still takes the snapshot lock). Both runtimes: 4 workers, `cpus: 2`, `mem_limit: 512m`, the same MySQL;
+k6 in the compose network; the outbox worker running. Peak RSS from `docker stats` during each run.
+
+| Target | Octane achieved | Octane p50 / p95 / p99 | FPM achieved | FPM p50 / p95 / p99 |
+|---|---|---|---|---|
+| 10/s | 10.0/s | 60 / 118 / 166 ms | 10.0/s | 65 / 102 / 130 ms |
+| 15/s | 15.0/s | 53 / 97 / 132 ms | 15.0/s | 64 / 114 / 214 ms |
+| 20/s | 19.8/s | 127 / 334 / 407 ms | 20.0/s | 119 / 549 / 622 ms |
+| 25/s | 21.0/s | 1.95 / 3.02 / 3.11 s | 22.3/s | 1.21 / 2.20 / 2.23 s |
+| 50/s | 20.8/s | 7.8 / 14.6 / 15.2 s | 22.3/s | 6.9 / 12.9 / 13.4 s |
+| 100/s | 21.0/s | 13.2 / 19.1 / 19.1 s | not run | |
+
+- Max RPS: **~21/s Octane, ~22/s FPM**, both capped by the single snapshot row lock (ADR 0006/0008), not by the
+  runtime. Highest rate with p99 < 250 ms: **15/s** for both. 0 failed requests in every run.
+- RSS: Octane API **139-171 MiB**; FPM **60 MiB** + nginx 13-19 MiB; MySQL 486-513 MiB.
+- Caveat: each run registers one user and organization, so later runs (FPM after Octane) see a slightly
+  larger snapshot.
+
+## D5 — Jaeger
+
+`AFORO_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile full up -d`: Jaeger lists the service
+`aforo-l07`; a request sent with `traceparent` shows up under the same trace id as a server span named
+`GET /healthz` with `http.request.method`, `http.route`, `http.response.status_code` and a CHILD_OF reference to
+the caller's span. Only the HTTP server span exists (no SQL spans): `OtlpTraceExporter` is a minimal
+OTLP/HTTP JSON exporter, no SDK. The `vhs` recording of `docker compose up` was **skipped** (optional).
+
+## D6 — k6 race against MySQL
+
+`conformance/k6/race.js` of the pinned spec (300 VUs, one booking each, 50 seats, waitlist): **seatsTaken 50,
+waitlistTaken 25 (exact), 0 server errors**; but 57 of 300 requests hit k6's 60 s client timeout (median
+26.9 s, 2.8 requests/s), so the k6 `checks` threshold failed (90.5 %). `aforo_db_retries_total` stayed absent:
+no deadlock or lock-wait retry happened (writers queue on one row lock). Same root cause as E007.
+
+## D7 — bounded state
+
+- `Store::prune()` drops expired idempotency records (24 h), expired refresh tokens (14 d), revoked
+  families no token refers to, and audit entries older than `AFORO_AUDIT_RETENTION_DAYS` (365; 0 keeps all);
+  rate-limit windows are dropped once elapsed (unit tests). `php artisan aforo:prune` runs it; the long-running
+  worker runs it every minute. In the container on the bench data: 0 to prune (nothing expired yet).
+- The SQLite store truncates its WAL every 100 commits per process (E005: one fast conformance run had left a
+  760 MB WAL). The state is still one row: "TTL indexes" on MySQL rows need the relational design.
+
+## Teardown
+
+See the end of the session report (STATE.md); `docker compose -p l07-aforo --profile bench --profile full down -v`,
+both built images and the Trivy cache volume removed.
