@@ -44,11 +44,10 @@ services:
   mysql:
     image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     mem_limit: 1g
-    # No binary log: every unit rewrites the ~1 MB snapshot row, so the binlog grew by about that
-    # much per request (E008). There is no replica to feed; durability stays with the redo log.
-    # Lock waits fail after 5 s instead of the default 50 s; with 3 attempts a unit waits at most
-    # about 15 s plus backoff before answering 500 (ADR 0008). Deadlocks are unlikely: every writer
-    # locks the snapshot row first (D6 recorded 0 retries).
+    # No binary log (E008): there is no replica to feed; durability stays with the redo log. Since
+    # ADR 0009 a unit writes only the rows it changed, so the binlog could come back for a replica.
+    # Lock waits fail after 5 s instead of the default 50 s; a unit is rerun at most 5 times
+    # (deadlock, lock wait, version conflict), then answers 500 (ADR 0009).
     command: ["--innodb-buffer-pool-size=256M", "--max-connections=300", "--skip-log-bin", "--innodb-lock-wait-timeout=5"]
     environment:
       MYSQL_DATABASE: aforo

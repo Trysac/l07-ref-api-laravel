@@ -76,7 +76,7 @@ trait IntegrationOperations
         if ($record === null || $record->revoked || $record->orgId !== $org->id) {
             throw ProblemError::notFound();
         }
-        $events = array_values(array_filter($this->store->events, static fn ($e): bool => $e->orgId === $org->id && $e->status === 'published'));
+        $events = array_values(array_filter($this->store->events->where('orgId', $org->id), static fn ($e): bool => $e->status === 'published'));
         usort($events, static fn ($a, $b): int => [$a->start, $a->seq] <=> [$b->start, $b->seq]);
         $feed = [];
         foreach ($events as $e) {
@@ -105,7 +105,7 @@ trait IntegrationOperations
     {
         [, $me] = $this->member($ctx, $p['orgId']);
         self::requireRole($me, self::OWNER);
-        $items = array_values(array_filter($this->store->webhooks, static fn ($w): bool => $w->orgId === $me->orgId));
+        $items = $this->store->webhooks->where('orgId', $me->orgId);
         usort($items, static fn ($a, $b): int => [$a->createdAt, $a->seq] <=> [$b->createdAt, $b->seq]);
 
         return new Reply(200, $this->page($ctx, 'webhooks:'.$me->orgId, $items, static fn (array $chunk): array => array_map(Views::webhook(...), $chunk)));
@@ -153,10 +153,8 @@ trait IntegrationOperations
         $webhook = $this->webhook($me, $p['webhookId']);
         self::ifMatch($ctx, Etag::of($webhook->id, $webhook->version));
         unset($this->store->webhooks[$webhook->id]);
-        foreach ($this->store->deliveries as $id => $delivery) {
-            if ($delivery->webhookId === $webhook->id) {
-                unset($this->store->deliveries[$id]);
-            }
+        foreach ($this->store->deliveries->where('webhookId', $webhook->id) as $delivery) {
+            unset($this->store->deliveries[$delivery->id]);
         }
         $this->audit($ctx, $me->orgId, 'webhook.delete', 'webhook', $webhook->id, JsonPatch::removal());
 
@@ -168,7 +166,7 @@ trait IntegrationOperations
     {
         [, $me] = $this->member($ctx, $p['orgId']);
         $webhook = $this->webhook($me, $p['webhookId']);
-        $items = array_values(array_filter($this->store->deliveries, static fn ($d): bool => $d->webhookId === $webhook->id));
+        $items = $this->store->deliveries->where('webhookId', $webhook->id);
         usort($items, static fn ($a, $b): int => $b->seq <=> $a->seq);
 
         return new Reply(200, $this->page($ctx, 'deliveries:'.$webhook->id, $items, static fn (array $chunk): array => array_map(Views::delivery(...), $chunk)));
@@ -206,9 +204,10 @@ trait IntegrationOperations
         $type = self::enumParam($ctx, 'resourceType', self::AUDIT_TYPES);
         $resource = self::uuidParam($ctx, 'resourceId');
         $items = array_values(array_filter(
-            array_reverse($this->store->audit),
-            static fn ($a): bool => $a->orgId === $me->orgId && ($type === null || $a->resourceType === $type) && ($resource === null || $a->resourceId === $resource),
+            $this->store->audit->where('orgId', $me->orgId),
+            static fn ($a): bool => ($type === null || $a->resourceType === $type) && ($resource === null || $a->resourceId === $resource),
         ));
+        usort($items, static fn ($a, $b): int => $b->seq <=> $a->seq);
 
         return new Reply(200, $this->page($ctx, 'audit:'.$me->orgId, $items, static fn (array $chunk): array => array_map(Views::audit(...), $chunk)));
     }

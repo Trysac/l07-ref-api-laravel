@@ -26,6 +26,8 @@
 
 - Amended by ADR 0008 (2026-12-17): on MySQL the `active_key` unique index exists on `aforo_bookings`, a write-only mirror of the snapshot; a collision answers `409 booking-exists`. Bookings are still read from the snapshot.
 
+- Amended by ADR 0009 (2026-12-21): on MySQL the state is one table per collection; write units lock the event row (`lockForUpdate()` at READ COMMITTED), bookings are read from `aforo_bookings` (its `active_key` index guards real rows), other rows carry a version checked on write, TTL indexes back `aforo:prune`. The SQLite snapshot is unchanged.
+
 ## Review
 - Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
 - Checked: no bookings table in local-lite; the one-active-booking rule lives in the booking operation under the snapshot lock (ADR 0006). The generated-column index remains the MySQL design for D2.

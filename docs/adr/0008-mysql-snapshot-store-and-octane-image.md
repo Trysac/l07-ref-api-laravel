@@ -1,6 +1,6 @@
 # ADR-0008: MySQL 8.4 snapshot store with a bookings mirror; Octane (FrankenPHP) image
 
-- Status: Aceptado (accepted) on 2026-12-17 after independent review (approved with observations, applied below)
+- Status: Aceptado (accepted) on 2026-12-17 after independent review (approved with observations, applied below); amended by ADR 0009 (2026-12-21)
 - Date: 2026-12-17
 - Amends: ADR 0001 and ADR 0002 for the compose stack (D2 shipped the snapshot row lock, not the event-row lock)
 
@@ -55,6 +55,8 @@
 - − `--skip-log-bin`: no point-in-time recovery and no replica path for this stack (E008).
 - Revisit when: the relational design (ADR 0001/0002) is approved: lock the event row with
   `lockForUpdate()` per booking and read bookings from `aforo_bookings` (needs-miguel, STATE.md).
+
+- Amended by ADR 0009 (2026-12-21): on MySQL the state is one table per collection; write units lock the event row (`lockForUpdate()` at READ COMMITTED), bookings are read from `aforo_bookings` (its `active_key` index guards real rows), other rows carry a version checked on write, TTL indexes back `aforo:prune`. The SQLite snapshot is unchanged.
 
 ## Review
 - 2026-12-17, independent fresh-context reviewer agent (review delegated by Miguel on 2026-12-01).

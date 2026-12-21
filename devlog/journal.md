@@ -35,3 +35,4 @@
 
 ## 2026-12-21 (wave 2: relational MySQL design, P1, green light from Miguel)
 - Unclean reboot of the laptop at ~16:46, about 10 minutes into the session; this repo had only been read (no edits, no containers, no locks held). After the restart: working tree clean at 3e56bb8, no `l07-aforo` containers or volumes left, C: 77 GB free. Work resumes from the design read.
+- ADR 0009 code: `Table` collections in `Store` (in memory for SQLite, `MysqlTable` rows for MySQL), `MysqlStateRepository` (one table per collection, event-row lock in write units, version-checked writes, reruns up to 5, counters after commit, seq blocks, `aforo_meta`), migration with TTL indexes, one-time import of an ADR 0008 snapshot. Pest 104/104, Larastan clean, requires-docker 10/10 on the first run against MySQL 8.4 (container `mem_limit` 1g; Windows RAM 89 % used at start).

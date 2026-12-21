@@ -38,17 +38,16 @@ it('prunes expired idempotency records, refresh tokens and old audit entries (D7
     $store->idempotency['u|new'] = new IdempotencyRecord('h', 201, [], [], at('2027-03-02T11:00:00Z'));
     $store->refreshTokens['a'] = new RefreshToken('u', 'fam-gone', at('2027-02-28T00:00:00Z'));
     $store->refreshTokens['b'] = new RefreshToken('u', 'fam-live', at('2027-03-10T00:00:00Z'));
-    $store->revokedFamilies = ['fam-gone' => true, 'fam-live' => true];
-    $store->audit = [
-        new AuditEntry('a1', 'o', at('2026-01-01T00:00:00Z'), null, 'x', 'event', 'e', [], 't', 1),
-        new AuditEntry('a2', 'o', at('2027-02-01T00:00:00Z'), null, 'x', 'event', 'e', [], 't', 2),
-    ];
+    $store->revokedFamilies['fam-gone'] = true;
+    $store->revokedFamilies['fam-live'] = true;
+    $store->audit[] = new AuditEntry('a1', 'o', at('2026-01-01T00:00:00Z'), null, 'x', 'event', 'e', [], 't', 1);
+    $store->audit[] = new AuditEntry('a2', 'o', at('2027-02-01T00:00:00Z'), null, 'x', 'event', 'e', [], 't', 2);
 
     expect($store->prune($now, 365))->toBe(['idempotency' => 1, 'refreshTokens' => 1, 'revokedFamilies' => 1, 'audit' => 1])
-        ->and(array_keys($store->idempotency))->toBe(['u|new'])
-        ->and(array_keys($store->refreshTokens))->toBe(['b'])
-        ->and($store->revokedFamilies)->toBe(['fam-live' => true])
-        ->and($store->audit[0]->id)->toBe('a2');
+        ->and(array_keys($store->idempotency->all()))->toBe(['u|new'])
+        ->and(array_keys($store->refreshTokens->all()))->toBe(['b'])
+        ->and($store->revokedFamilies->all())->toBe(['fam-live' => true])
+        ->and(array_keys($store->audit->all()))->toBe(['a2']);
 
     expect($store->prune($now, 0)['audit'])->toBe(0); // 0 keeps the audit log whole
 });

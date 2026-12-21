@@ -218,8 +218,8 @@ final class Aforo
     private function emit(string $orgId, string $type, string $resourceId, array $data): void
     {
         $subscriptions = array_values(array_filter(
-            $this->store->webhooks,
-            static fn ($w): bool => $w->orgId === $orgId && $w->active && in_array($type, $w->events, true),
+            $this->store->webhooks->where('orgId', $orgId),
+            static fn ($w): bool => $w->active && in_array($type, $w->events, true),
         ));
         if ($subscriptions === []) {
             return;

@@ -91,9 +91,12 @@ trait AuthOperations
     public function getMe(Context $ctx, Body $body, array $p): Reply
     {
         $user = $this->store->users[$ctx->user()];
-        $memberships = array_values(array_filter($this->store->memberships, static fn ($m): bool => $m->userId === $user->id));
-        $orgs = $this->store->orgs;
-        usort($memberships, static fn ($a, $b): int => $orgs[$a->orgId]->seq <=> $orgs[$b->orgId]->seq);
+        $memberships = $this->store->memberships->where('userId', $user->id);
+        $seq = [];
+        foreach ($memberships as $m) {
+            $seq[$m->orgId] = $this->store->orgs[$m->orgId]->seq ?? 0;
+        }
+        usort($memberships, static fn ($a, $b): int => $seq[$a->orgId] <=> $seq[$b->orgId]);
 
         return new Reply(200, Views::user($user) + [
             'memberships' => array_map(static fn ($m): array => ['orgId' => $m->orgId, 'role' => $m->role], $memberships),

@@ -49,7 +49,7 @@ trait VenueEventOperations
     public function listVenues(Context $ctx, Body $body, array $p): Reply
     {
         [, $me] = $this->member($ctx, $p['orgId']);
-        $items = array_values(array_filter($this->store->venues, static fn ($v): bool => $v->orgId === $me->orgId));
+        $items = $this->store->venues->where('orgId', $me->orgId);
         usort($items, static fn ($a, $b): int => [$a->createdAt, $a->seq] <=> [$b->createdAt, $b->seq]);
 
         return new Reply(200, $this->page($ctx, 'venues:'.$me->orgId, $items, static fn (array $chunk): array => array_map(Views::venue(...), $chunk)));
@@ -130,9 +130,8 @@ trait VenueEventOperations
         $now = $this->now();
         $member = $me->role === 'member';
         $needle = $q === null ? null : mb_strtolower($q);
-        $items = array_values(array_filter($this->store->events, static function (Event $e) use ($me, $member, $from, $to, $venueId, $needle, $status, $now): bool {
-            return $e->orgId === $me->orgId
-                && ! ($member && $e->status === 'draft')
+        $items = array_values(array_filter($this->store->events->where('orgId', $me->orgId), static function (Event $e) use ($member, $from, $to, $venueId, $needle, $status, $now): bool {
+            return ! ($member && $e->status === 'draft')
                 && ($from === null || $e->start >= $from)
                 && ($to === null || $e->start < $to)
                 && ($venueId === null || $e->venueId === $venueId)

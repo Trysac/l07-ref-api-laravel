@@ -14,7 +14,7 @@ final class Prometheus
     public static function render(Metrics $metrics): string
     {
         $byName = [];
-        foreach ($metrics->counters as $counter) {
+        foreach ($metrics->all() as $counter) {
             $byName[$counter['name']][] = $counter;
         }
         ksort($byName, SORT_STRING);

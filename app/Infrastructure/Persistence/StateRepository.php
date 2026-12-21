@@ -17,12 +17,12 @@ interface StateRepository
 
     /**
      * Runs $work with the current state (null when none exists yet) under the write lock and
-     * saves the state it returns.
+     * saves the state it returns. `$readOnly` units (GET) take no entity row locks on MySQL.
      *
      * @template T
      *
      * @param  Closure(?AppState): array{0: AppState, 1: T}  $work
      * @return T
      */
-    public function transaction(Closure $work): mixed;
+    public function transaction(Closure $work, bool $readOnly = false): mixed;
 }

@@ -39,7 +39,7 @@ final class OutboxWorker
     {
         return $this->runtime->run(static function (Aforo $aforo): int {
             $count = 0;
-            foreach ($aforo->store->deliveries as $delivery) {
+            foreach ($aforo->store->deliveries->where('status', 'pending') as $delivery) {
                 if ($delivery->inFlight) {
                     $delivery->inFlight = false;
                     $count++;
@@ -67,7 +67,7 @@ final class OutboxWorker
     private function pick(Aforo $aforo, AppState $state): array
     {
         $store = $aforo->store;
-        $deliveries = array_values($store->deliveries);
+        $deliveries = $store->deliveries->where('status', 'pending'); // in flight ones are pending too
         usort($deliveries, static fn (Delivery $a, Delivery $b): int => $a->seq <=> $b->seq);
         $now = microtime(true);
         $seen = [];

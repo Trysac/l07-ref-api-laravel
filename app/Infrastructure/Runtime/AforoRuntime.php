@@ -11,7 +11,7 @@ use App\Infrastructure\Contract\ProblemCatalog;
 use App\Infrastructure\Contract\SchemaValidator;
 use App\Infrastructure\Ids\Uuid7Generator;
 use App\Infrastructure\Persistence\AppState;
-use App\Infrastructure\Persistence\MysqlSnapshotRepository;
+use App\Infrastructure\Persistence\MysqlStateRepository;
 use App\Infrastructure\Persistence\SnapshotRepository;
 use App\Infrastructure\Persistence\StateRepository;
 use App\Infrastructure\Security\Argon2Hasher;
@@ -31,6 +31,9 @@ use RuntimeException;
  */
 final class AforoRuntime
 {
+    /** Seconds of the longest rate-limit window (the `invite` policy). */
+    public const LONGEST_LIMIT_WINDOW = 600;
+
     /** @var array<string, mixed>|null */
     private static ?array $openapi = null;
 
@@ -67,12 +70,12 @@ final class AforoRuntime
         );
     }
 
-    /** SQLite file (local-lite, ADR 0006) or MySQL 8.4 (compose stack, ADR 0008). */
+    /** SQLite snapshot file (local-lite, ADR 0006) or MySQL 8.4 tables (compose stack, ADR 0009). */
     public static function repositoryFromConfig(): StateRepository
     {
         return match ($driver = (string) config('aforo.db_driver')) {
             'sqlite', '' => new SnapshotRepository((string) config('aforo.db_path')),
-            'mysql' => new MysqlSnapshotRepository(DB::connection('mysql')),
+            'mysql' => new MysqlStateRepository(DB::connection('mysql')),
             default => throw new RuntimeException("AFORO_DB_DRIVER must be sqlite or mysql, not '{$driver}'."),
         };
     }
@@ -123,14 +126,15 @@ final class AforoRuntime
     }
 
     /**
-     * Runs $work under the write lock. Anything it throws rolls the whole unit back.
+     * Runs $work as one unit of work. Anything it throws rolls the whole unit back. A read-only
+     * unit (GET) takes no entity row locks on MySQL (ADR 0009).
      *
      * @template T
      *
      * @param  Closure(Aforo, AppState): T  $work
      * @return T
      */
-    public function run(Closure $work): mixed
+    public function run(Closure $work, bool $readOnly = false): mixed
     {
         return $this->repository->transaction(function (?AppState $state) use ($work): array {
             $state ??= $this->initialState();
@@ -144,17 +148,19 @@ final class AforoRuntime
             }
 
             return [$state, $result];
-        });
+        }, $readOnly);
     }
 
     /**
-     * Bounded state (docker phase D7): drops expired records under the write lock.
+     * Bounded state (docker phase D7): drops expired records, and rate-limit windows older than
+     * the longest window (600 s), under the write lock.
      *
-     * @return array{idempotency: int, refreshTokens: int, revokedFamilies: int, audit: int}
+     * @return array{idempotency: int, refreshTokens: int, revokedFamilies: int, audit: int, rateLimitWindows: int}
      */
     public function prune(int $auditRetentionDays): array
     {
-        return $this->run(static fn (Aforo $aforo): array => $aforo->store->prune($aforo->now(), $auditRetentionDays));
+        return $this->run(static fn (Aforo $aforo, AppState $state): array => $aforo->store->prune($aforo->now(), $auditRetentionDays)
+            + ['rateLimitWindows' => $state->limiters->deleteStale(microtime(true) - self::LONGEST_LIMIT_WINDOW)]);
     }
 
     /** @return array{0: Aforo, 1: Uuid7Generator} */

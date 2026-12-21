@@ -53,7 +53,10 @@ final class ApiKernel
         $ctx = new Context($traceId, null, $query, $headers, $this->clientIp($request), $request->getPathInfo());
 
         try {
-            $reply = $this->runtime->run(fn (Aforo $aforo, AppState $state): Reply => $this->process($request, $ctx, $aforo, $state));
+            $reply = $this->runtime->run(
+                fn (Aforo $aforo, AppState $state): Reply => $this->process($request, $ctx, $aforo, $state),
+                in_array($request->getMethod(), ['GET', 'HEAD'], true),
+            );
         } catch (ProblemError $error) { // raised by the store itself, e.g. the MySQL active_key index (ADR 0002)
             $reply = self::problem($error, $ctx);
         } catch (Throwable $error) {
@@ -89,7 +92,7 @@ final class ApiKernel
 
     private function process(Request $request, Context $ctx, Aforo $aforo, AppState $state): Reply
     {
-        $limiters = $this->limiters($state);
+        $limiters = $this->limiters();
         $limitHeaders = [];
         $template = 'unmatched';
         try {
@@ -100,7 +103,7 @@ final class ApiKernel
                 throw new ProblemError('payload-too-large');
             }
             if (isset(self::IP_LIMITS[$route->operationId])) {
-                $limitHeaders = self::limit([[$limiters[self::IP_LIMITS[$route->operationId]], $ctx->clientIp]]);
+                $limitHeaders = self::limit($state, [[$limiters[self::IP_LIMITS[$route->operationId]], $ctx->clientIp]]);
             }
             if ($route->authenticated) {
                 $ctx->userId = $aforo->authenticate($ctx->header('authorization'))->id;
@@ -108,13 +111,14 @@ final class ApiKernel
                 if ($route->operationId === 'addMember') {
                     $checks[] = [$limiters['invite'], $ctx->userId];
                 }
-                $limitHeaders = self::limit($checks);
+                $limitHeaders = self::limit($state, $checks);
             }
             $reply = in_array($route->operationId, self::OPS, true)
                 ? $this->operational($route->operationId, $aforo)
                 : $aforo->{$route->operationId}($ctx, new Body($raw, AforoRuntime::validator()), $route->params);
             if ($route->operationId === 'testReset') {
                 array_map(static fn (RateLimiter $l) => $l->clear(), $limiters);
+                $state->limiters->clear();
             }
         } catch (ProblemError $error) {
             $reply = self::problem($error, $ctx);
@@ -122,7 +126,9 @@ final class ApiKernel
         assert($reply instanceof Reply);
         $reply->headers = $limitHeaders + $reply->headers;
         foreach ($limiters as $name => $limiter) {
-            $state->limiters[$name] = $limiter->windows();
+            foreach ($limiter->windows() as $key => $window) {
+                $state->limiters[$name.'|'.$key] = $window;
+            }
         }
         $aforo->metrics->inc('aforo_http_requests_total', [
             'method' => $request->getMethod(),
@@ -163,7 +169,7 @@ final class ApiKernel
     private function readiness(Aforo $aforo): Reply
     {
         $late = microtime(true) - self::OUTBOX_LAG;
-        foreach ($aforo->store->deliveries as $delivery) {
+        foreach ($aforo->store->deliveries->where('status', 'pending') as $delivery) {
             if ($delivery->status === 'pending' && ! $delivery->inFlight && $delivery->dueMonotonic < $late) {
                 return new Reply(503, ['status' => 'degraded', 'checks' => ['store' => 'ok', 'outbox' => 'lagging']]);
             }
@@ -172,8 +178,13 @@ final class ApiKernel
         return new Reply(200, ['status' => 'ok', 'checks' => ['store' => 'ok', 'outbox' => 'ok']]);
     }
 
-    /** @return array<string, RateLimiter> */
-    private function limiters(AppState $state): array
+    /**
+     * Limiters start empty: {@see self::limit()} restores only the windows a request hits, so a
+     * unit reads one stored window per policy instead of all of them (ADR 0009).
+     *
+     * @return array<string, RateLimiter>
+     */
+    private function limiters(): array
     {
         $now = static fn (): float => microtime(true);
         $limiters = [
@@ -183,9 +194,6 @@ final class ApiKernel
             'refresh' => new RateLimiter('refresh', 30, 60, $now),
             'invite' => new RateLimiter('invite', 20, 600, $now),
         ];
-        foreach ($limiters as $name => $limiter) {
-            $limiter->restore($state->limiters[$name] ?? []);
-        }
 
         return $limiters;
     }
@@ -196,12 +204,14 @@ final class ApiKernel
      * @param  list<array{0: RateLimiter, 1: string}>  $checks
      * @return array<string, string>
      */
-    private static function limit(array $checks): array
+    private static function limit(AppState $state, array $checks): array
     {
         $policies = [];
         $states = [];
         $retryAfter = null;
         foreach ($checks as [$limiter, $key]) {
+            $window = $state->limiters[$limiter->name.'|'.$key] ?? null;
+            $limiter->restore($window === null ? [] : [$key => $window]);
             $decision = $limiter->hit($key);
             $policies[] = $decision->headers['RateLimit-Policy'];
             $states[] = $decision->headers['RateLimit'];

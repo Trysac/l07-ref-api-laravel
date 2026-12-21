@@ -1,0 +1,329 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Persistence;
+
+use App\Application\Table;
+use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
+use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
+
+/**
+ * One {@see Table} of the store as MySQL rows (ADR 0009): `id`, `ver`, `body` (the serialized
+ * entry) and a few columns copied from the entry so `where()`, TTL deletes and unique indexes work.
+ *
+ * Within one unit of work every row read is kept in an identity map. Reads are plain consistent
+ * reads at READ COMMITTED, except on tables built with `$lockReads` (the event row, ADR 0001, and
+ * rate-limit windows), which use `SELECT ... FOR UPDATE`. {@see self::flush()} writes only entries
+ * that changed, each guarded by its row version: an update or delete that finds another version
+ * throws {@see ConcurrencyConflict}, and the repository reruns the unit from fresh reads.
+ *
+ * @template TValue
+ *
+ * @extends Table<TValue>
+ */
+final class MysqlTable extends Table
+{
+    /** @var array<string, array{value: mixed, ver: ?int, raw: ?string, locked: bool, gone: bool}> ver null = new row, -1 = removed unread */
+    private array $entries = [];
+
+    /** @var array<string, true> keys known to be absent */
+    private array $missing = [];
+
+    /** @var array<string, true> "property=value" queries already answered from the database */
+    private array $complete = [];
+
+    private bool $loadedAll = false;
+
+    private bool $cleared = false;
+
+    /**
+     * @param  array<string, string|Closure(mixed): (string|int|float|null)>  $columns  column => entry property or extractor
+     */
+    public function __construct(
+        private readonly Connection $db,
+        public readonly string $table,
+        private readonly array $columns = [],
+        private readonly bool $lockReads = false,
+    ) {
+        parent::__construct();
+    }
+
+    public function get(string $key): mixed
+    {
+        $entry = $this->entries[$key] ?? null;
+        if ($entry !== null) {
+            if ($entry['gone']) {
+                return null;
+            }
+            if ($this->lockReads && ! $entry['locked'] && $entry['ver'] !== null) {
+                $this->relock($key);
+            }
+
+            return $entry['value'];
+        }
+        if (isset($this->missing[$key]) || $this->loadedAll || $this->cleared) {
+            return null;
+        }
+
+        return $this->fetch($key, $this->lockReads);
+    }
+
+    public function put(string $key, mixed $value): void
+    {
+        unset($this->missing[$key]);
+        if (isset($this->entries[$key])) {
+            $this->entries[$key]['value'] = $value;
+            $this->entries[$key]['gone'] = false;
+
+            return;
+        }
+        $this->entries[$key] = ['value' => $value, 'ver' => null, 'raw' => null, 'locked' => false, 'gone' => false];
+    }
+
+    public function remove(string $key): void
+    {
+        if (isset($this->entries[$key])) {
+            if ($this->entries[$key]['ver'] === null) {
+                unset($this->entries[$key]);
+                $this->missing[$key] = true;
+            } else {
+                $this->entries[$key]['gone'] = true;
+            }
+
+            return;
+        }
+        if (! isset($this->missing[$key]) && ! $this->cleared) {
+            $this->entries[$key] = ['value' => null, 'ver' => -1, 'raw' => null, 'locked' => false, 'gone' => true];
+        }
+    }
+
+    public function lock(string $key): void
+    {
+        $entry = $this->entries[$key] ?? null;
+        if ($entry === null) {
+            if (! isset($this->missing[$key]) && ! $this->cleared) {
+                $this->fetch($key, true);
+            }
+        } elseif (! $entry['locked'] && $entry['ver'] !== null && $entry['ver'] >= 0) {
+            $this->relock($key);
+        }
+    }
+
+    public function where(string $property, string|int|bool $value): array
+    {
+        $column = $this->columnOf($property);
+        if ($column === null) {
+            return array_values(array_filter($this->all(), static fn (mixed $row): bool => self::matches($row, $property, $value)));
+        }
+        $query = $property.'='.json_encode($value);
+        if (! $this->loadedAll && ! $this->cleared && ! isset($this->complete[$query])) {
+            $this->absorb($this->db->table($this->table)->where($column, is_bool($value) ? (int) $value : $value)->get(['id', 'ver', 'body']));
+            $this->complete[$query] = true;
+        }
+        $out = [];
+        foreach ($this->entries as $entry) {
+            if (! $entry['gone'] && self::matches($entry['value'], $property, $value)) {
+                $out[] = $entry['value'];
+            }
+        }
+
+        return $out;
+    }
+
+    public function all(): array
+    {
+        if (! $this->loadedAll && ! $this->cleared) {
+            $this->absorb($this->db->table($this->table)->get(['id', 'ver', 'body']));
+            $this->loadedAll = true;
+        }
+        $out = [];
+        foreach ($this->entries as $key => $entry) {
+            if (! $entry['gone']) {
+                $out[(string) $key] = $entry['value'];
+            }
+        }
+
+        return $out;
+    }
+
+    public function clear(): void
+    {
+        $this->cleared = true;
+        $this->entries = [];
+        $this->missing = [];
+        $this->complete = [];
+    }
+
+    /** TTL delete on the indexed column (docker phase D7). */
+    public function deleteBefore(string $property, DateTimeImmutable $limit, bool $inclusive): int
+    {
+        $column = $this->columnOf($property);
+        if ($column === null || $this->cleared) {
+            return parent::deleteBefore($property, $limit, $inclusive);
+        }
+        foreach ($this->entries as $key => $entry) {
+            $at = is_object($entry['value']) ? ($entry['value']->{$property} ?? null) : null;
+            if ($at instanceof DateTimeImmutable && ($at < $limit || ($inclusive && $at == $limit))) {
+                unset($this->entries[$key]);
+            }
+        }
+
+        return $this->db->table($this->table)->where($column, $inclusive ? '<=' : '<', self::time($limit))->delete();
+    }
+
+    public function deleteUnreferenced(Table $other, string $property): int
+    {
+        if (! $other instanceof self || $this->cleared || ($column = $other->columnOf($property)) === null) {
+            return parent::deleteUnreferenced($other, $property);
+        }
+        $this->entries = [];
+
+        return $this->db->affectingStatement(
+            "DELETE FROM {$this->table} WHERE NOT EXISTS (SELECT 1 FROM {$other->table} o WHERE o.{$column} = {$this->table}.id)",
+        );
+    }
+
+    public function deleteStale(float $before): int
+    {
+        if (! isset($this->columns['started']) || $this->cleared) {
+            return parent::deleteStale($before);
+        }
+        $this->entries = [];
+
+        return $this->db->table($this->table)->where('started', '<', $before)->delete();
+    }
+
+    /**
+     * Writes what changed: deletes, then updates (version-checked), then inserts in batches.
+     * Rows leave unique indexes before new rows enter them (a cancel and a rebook in one unit).
+     */
+    public function flush(): void
+    {
+        if ($this->cleared) {
+            $this->db->table($this->table)->delete();
+        }
+        $inserts = [];
+        try {
+            foreach ($this->entries as $key => $entry) {
+                $key = (string) $key;
+                if ($entry['gone'] && $entry['ver'] !== null) {
+                    $query = $this->db->table($this->table)->where('id', $key);
+                    if ($entry['ver'] >= 0) {
+                        $query->where('ver', $entry['ver']);
+                    }
+                    if ($query->delete() !== 1 && $entry['ver'] >= 0) {
+                        throw new ConcurrencyConflict("{$this->table} {$key} changed before it was deleted");
+                    }
+                }
+            }
+            foreach ($this->entries as $key => $entry) {
+                $key = (string) $key;
+                if ($entry['gone'] || $entry['ver'] === null) {
+                    continue;
+                }
+                $raw = serialize($entry['value']);
+                if ($raw === $entry['raw']) {
+                    continue;
+                }
+                $updated = $this->db->table($this->table)->where('id', $key)->where('ver', $entry['ver'])
+                    ->update(['ver' => $entry['ver'] + 1, 'body' => $raw] + $this->columnValues($entry['value']));
+                if ($updated !== 1) {
+                    throw new ConcurrencyConflict("{$this->table} {$key} changed since it was read");
+                }
+            }
+            foreach ($this->entries as $key => $entry) {
+                if (! $entry['gone'] && $entry['ver'] === null) {
+                    $inserts[] = ['id' => (string) $key, 'ver' => 1, 'body' => serialize($entry['value'])] + $this->columnValues($entry['value']);
+                }
+            }
+            foreach (array_chunk($inserts, 200) as $rows) {
+                $this->db->table($this->table)->insert($rows);
+            }
+        } catch (QueryException $error) {
+            if (($error->errorInfo[1] ?? null) === 1062) {
+                throw new ConcurrencyConflict("{$this->table}: ".$error->getMessage(), $error);
+            }
+            throw $error;
+        }
+    }
+
+    public function columnOf(string $property): ?string
+    {
+        foreach ($this->columns as $column => $source) {
+            if ($source === $property) {
+                return $column;
+            }
+        }
+
+        return null;
+    }
+
+    private function fetch(string $key, bool $lock): mixed
+    {
+        $query = $this->db->table($this->table)->where('id', $key);
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        $row = $query->first(['ver', 'body']);
+        if ($row === null) {
+            $this->missing[$key] = true;
+
+            return null;
+        }
+        $raw = (string) $row->body;
+        $value = SnapshotRepository::decodeValue($raw);
+        $this->entries[$key] = ['value' => $value, 'ver' => (int) $row->ver, 'raw' => $raw, 'locked' => $lock, 'gone' => false];
+
+        return $value;
+    }
+
+    /** Takes the lock of a row read without it; another version since the read means a conflict. */
+    private function relock(string $key): void
+    {
+        $ver = $this->db->table($this->table)->where('id', $key)->lockForUpdate()->value('ver');
+        if ($ver === null || (int) $ver !== $this->entries[$key]['ver']) {
+            throw new ConcurrencyConflict("{$this->table} {$key} changed before it was locked");
+        }
+        $this->entries[$key]['locked'] = true;
+    }
+
+    /** @param  iterable<object>  $rows */
+    private function absorb(iterable $rows): void
+    {
+        foreach ($rows as $row) {
+            $row = (array) $row;
+            $key = (string) $row['id'];
+            if (isset($this->entries[$key]) || isset($this->missing[$key])) {
+                continue; // the copy this unit already holds (or deleted) wins
+            }
+            $raw = (string) $row['body'];
+            $this->entries[$key] = ['value' => SnapshotRepository::decodeValue($raw), 'ver' => (int) $row['ver'], 'raw' => $raw, 'locked' => false, 'gone' => false];
+        }
+    }
+
+    /** @return array<string, string|int|float|null> */
+    private function columnValues(mixed $value): array
+    {
+        $out = [];
+        foreach ($this->columns as $column => $source) {
+            $raw = is_string($source) ? (is_object($value) ? ($value->{$source} ?? null) : null) : $source($value);
+            $out[$column] = match (true) {
+                $raw instanceof DateTimeImmutable => self::time($raw),
+                is_bool($raw) => (int) $raw,
+                is_string($raw), is_int($raw), is_float($raw), $raw === null => $raw,
+                default => null,
+            };
+        }
+
+        return $out;
+    }
+
+    private static function time(DateTimeImmutable $at): string
+    {
+        return $at->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+    }
+}

@@ -28,6 +28,8 @@
 - − Every request rewrites the snapshot: throughput is bounded by snapshot size (fine for the reference data set).
 - − MySQL design stays on paper until a follow-up slice (needs-miguel decision).
 
+- Amended by ADR 0009 (2026-12-21): on MySQL the state is one table per collection; write units lock the event row (`lockForUpdate()` at READ COMMITTED), bookings are read from `aforo_bookings` (its `active_key` index guards real rows), other rows carry a version checked on write, TTL indexes back `aforo:prune`. The SQLite snapshot is unchanged.
+
 ## Review
 - Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
 - Checked: `aforo_snapshot` single row, `unserialize` with an allowlist, Guzzle with `allow_redirects: false` and 10 s timeouts, `GlobalUrlPolicy` re-resolution. Throughput limit accepted for the reference data set.

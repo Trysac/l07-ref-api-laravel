@@ -19,68 +19,110 @@ use App\Application\Model\Venue;
 use App\Application\Model\WebhookSubscription;
 
 /**
- * The whole application state; persisted as one snapshot per request (ADR 0006).
+ * The whole application state as keyed tables (ADR 0006, ADR 0009). On SQLite it is serialized as
+ * one snapshot per unit of work; on MySQL every table reads and writes its own rows.
  */
 final class Store
 {
-    /** @var array<string, Organization> */
-    public array $orgs = [];
+    /** Tables in a fixed order (MySQL writes them in this order). */
+    public const TABLES = [
+        'users', 'usersByEmail', 'orgs', 'memberships', 'invitations', 'invitationsByEmail', 'venues',
+        'events', 'bookings', 'webhooks', 'deliveries', 'audit', 'calendarTokens', 'refreshTokens',
+        'revokedFamilies', 'idempotency',
+    ];
 
-    /** @var array<string, User> */
-    public array $users = [];
+    /** @var Table<Organization> */
+    public Table $orgs;
 
-    /** @var array<string, string> lower-cased email => user id */
-    public array $usersByEmail = [];
+    /** @var Table<User> */
+    public Table $users;
 
-    /** @var array<string, Membership> "org|user" => membership */
-    public array $memberships = [];
+    /** @var Table<string> lower-cased email => user id */
+    public Table $usersByEmail;
 
-    /** @var array<string, Invitation> */
-    public array $invitations = [];
+    /** @var Table<Membership> "org|user" => membership */
+    public Table $memberships;
 
-    /** @var array<string, string> "org|email" => id of the latest invitation (RN-15) */
-    public array $invitationsByEmail = [];
+    /** @var Table<Invitation> */
+    public Table $invitations;
 
-    /** @var array<string, Venue> */
-    public array $venues = [];
+    /** @var Table<string> "org|email" => id of the latest invitation (RN-15) */
+    public Table $invitationsByEmail;
 
-    /** @var array<string, Event> */
-    public array $events = [];
+    /** @var Table<Venue> */
+    public Table $venues;
 
-    /** @var array<string, Booking> */
-    public array $bookings = [];
+    /** @var Table<Event> */
+    public Table $events;
 
-    /** @var array<string, list<string>> event id => booking ids in creation order */
-    public array $bookingsByEvent = [];
+    /** @var Table<Booking> */
+    public Table $bookings;
 
-    /** @var array<string, WebhookSubscription> */
-    public array $webhooks = [];
+    /** @var Table<WebhookSubscription> */
+    public Table $webhooks;
 
-    /** @var array<string, Delivery> */
-    public array $deliveries = [];
+    /** @var Table<Delivery> */
+    public Table $deliveries;
 
-    /** @var list<AuditEntry> */
-    public array $audit = [];
+    /** @var Table<AuditEntry> audit entry id => entry */
+    public Table $audit;
 
-    /** @var array<string, CalendarToken> */
-    public array $calendarTokens = [];
+    /** @var Table<CalendarToken> */
+    public Table $calendarTokens;
 
-    /** @var array<string, RefreshToken> sha256 hex of the token => record */
-    public array $refreshTokens = [];
+    /** @var Table<RefreshToken> sha256 hex of the token => record */
+    public Table $refreshTokens;
 
-    /** @var array<string, true> */
-    public array $revokedFamilies = [];
+    /** @var Table<bool> */
+    public Table $revokedFamilies;
 
-    /** @var array<string, IdempotencyRecord> "user|key" => record */
-    public array $idempotency = [];
+    /** @var Table<IdempotencyRecord> "user|key" => record */
+    public Table $idempotency;
 
     public string $seedVersion = '';
 
     private int $seq = 0;
 
+    /** Left in the block handed out by {@see self::$allocator}. */
+    private int $seqLeft = 0;
+
+    /**
+     * Hands out a block of {@see self::SEQ_BLOCK} sequence values when several processes share
+     * the store (MySQL); null keeps the counter in the store itself.
+     *
+     * @var (\Closure(): int)|null
+     */
+    private ?\Closure $allocator = null;
+
+    public const SEQ_BLOCK = 1 << 20;
+
+    /** @param  (\Closure(string): Table<mixed>)|null  $tables  builds each table (MySQL) */
+    public function __construct(?\Closure $tables = null)
+    {
+        foreach (self::TABLES as $name) {
+            $this->{$name} = $tables === null ? new Table : $tables($name);
+        }
+    }
+
+    /** @param  \Closure(): int  $allocator  returns the first value of a fresh block */
+    public function allocateSeqWith(\Closure $allocator): void
+    {
+        $this->allocator = $allocator;
+        $this->seqLeft = 0;
+    }
+
     public function nextSeq(): int
     {
-        return ++$this->seq;
+        if ($this->allocator === null) {
+            return ++$this->seq;
+        }
+        if ($this->seqLeft === 0) {
+            $this->seq = ($this->allocator)();
+            $this->seqLeft = self::SEQ_BLOCK;
+        }
+        $this->seqLeft--;
+
+        return $this->seq++;
     }
 
     public function addUser(User $user): void
@@ -92,18 +134,13 @@ final class Store
     public function addBooking(Booking $booking): void
     {
         $this->bookings[$booking->id] = $booking;
-        $this->bookingsByEvent[$booking->eventId][] = $booking->id;
     }
 
-    /** @return list<Booking> */
+    /** @return list<Booking> the event's bookings in creation order */
     public function eventBookings(string $eventId): array
     {
-        $out = [];
-        foreach ($this->bookingsByEvent[$eventId] ?? [] as $id) {
-            if (isset($this->bookings[$id])) {
-                $out[] = $this->bookings[$id];
-            }
-        }
+        $out = $this->bookings->where('eventId', $eventId);
+        usort($out, static fn (Booking $a, Booking $b): int => $a->seq <=> $b->seq);
 
         return $out;
     }
@@ -117,29 +154,57 @@ final class Store
      */
     public function prune(\DateTimeImmutable $now, int $auditRetentionDays): array
     {
-        $before = [count($this->idempotency), count($this->refreshTokens), count($this->revokedFamilies), count($this->audit)];
-        $this->idempotency = array_filter($this->idempotency, static fn (IdempotencyRecord $r): bool => $r->expiresAt > $now);
-        $this->refreshTokens = array_filter($this->refreshTokens, static fn (RefreshToken $t): bool => $t->expiresAt > $now);
-        $families = [];
-        foreach ($this->refreshTokens as $token) {
-            $families[$token->familyId] = true;
-        }
-        $this->revokedFamilies = array_intersect_key($this->revokedFamilies, $families);
+        $idempotency = $this->idempotency->deleteBefore('expiresAt', $now, true);
+        $refreshTokens = $this->refreshTokens->deleteBefore('expiresAt', $now, true);
+        $revokedFamilies = $this->revokedFamilies->deleteUnreferenced($this->refreshTokens, 'familyId');
+        $audit = 0;
         if ($auditRetentionDays > 0) {
-            $cutoff = $now->sub(new \DateInterval('P'.$auditRetentionDays.'D'));
-            $this->audit = array_values(array_filter($this->audit, static fn (AuditEntry $e): bool => $e->at >= $cutoff));
+            $audit = $this->audit->deleteBefore('at', $now->sub(new \DateInterval('P'.$auditRetentionDays.'D')), false);
         }
 
-        return [
-            'idempotency' => $before[0] - count($this->idempotency),
-            'refreshTokens' => $before[1] - count($this->refreshTokens),
-            'revokedFamilies' => $before[2] - count($this->revokedFamilies),
-            'audit' => $before[3] - count($this->audit),
-        ];
+        return ['idempotency' => $idempotency, 'refreshTokens' => $refreshTokens, 'revokedFamilies' => $revokedFamilies, 'audit' => $audit];
     }
 
     public function membership(string $orgId, string $userId): ?Membership
     {
         return $this->memberships[$orgId.'|'.$userId] ?? null;
+    }
+
+    /** @return array<string, mixed> */
+    public function __serialize(): array
+    {
+        $data = ['seedVersion' => $this->seedVersion, 'seq' => $this->seq];
+        foreach (self::TABLES as $name) {
+            $data[$name] = $this->{$name}->all();
+        }
+
+        return $data;
+    }
+
+    /**
+     * Reads this format and the one before ADR 0009 (plain arrays, the audit as a list,
+     * `bookingsByEvent`), so stored SQLite snapshots keep working.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function __unserialize(array $data): void
+    {
+        $this->seedVersion = is_string($data['seedVersion'] ?? null) ? $data['seedVersion'] : '';
+        $seq = $data['seq'] ?? $data["\0".self::class."\0seq"] ?? 0;
+        $this->seq = is_int($seq) ? $seq : 0;
+        foreach (self::TABLES as $name) {
+            $rows = $data[$name] ?? [];
+            $rows = $rows instanceof Table ? $rows->all() : (is_array($rows) ? $rows : []);
+            if ($name === 'audit' && array_is_list($rows)) {
+                $keyed = [];
+                foreach ($rows as $entry) {
+                    if ($entry instanceof AuditEntry) {
+                        $keyed[$entry->id] = $entry;
+                    }
+                }
+                $rows = $keyed;
+            }
+            $this->{$name} = new Table($rows);
+        }
     }
 }

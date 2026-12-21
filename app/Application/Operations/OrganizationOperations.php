@@ -27,8 +27,9 @@ trait OrganizationOperations
     public function listOrgs(Context $ctx, Body $body, array $p): Reply
     {
         $orgs = [];
-        foreach ($this->store->orgs as $org) {
-            if ($this->store->membership($org->id, $ctx->user()) !== null) {
+        foreach ($this->store->memberships->where('userId', $ctx->user()) as $membership) {
+            $org = $this->store->orgs[$membership->orgId] ?? null;
+            if ($org !== null) {
                 $orgs[] = $org;
             }
         }
@@ -41,10 +42,8 @@ trait OrganizationOperations
     public function createOrg(Context $ctx, Body $body, array $p): Reply
     {
         $data = $body->validated('OrganizationCreate');
-        foreach ($this->store->orgs as $existing) {
-            if ($existing->slug === $data['slug']) {
-                throw new ProblemError('slug-taken');
-            }
+        if ($this->store->orgs->where('slug', (string) $data['slug']) !== []) {
+            throw new ProblemError('slug-taken');
         }
         $now = $this->now();
         $org = new Organization($this->ids->next(), (string) $data['name'], (string) $data['slug'], (string) ($data['locale'] ?? 'en'), $now, $this->store->nextSeq());
@@ -76,7 +75,7 @@ trait OrganizationOperations
     {
         [, $me] = $this->member($ctx, $p['orgId']);
         self::requireRole($me, self::STAFF);
-        $members = array_values(array_filter($this->store->memberships, static fn ($m): bool => $m->orgId === $me->orgId));
+        $members = $this->store->memberships->where('orgId', $me->orgId);
         usort($members, static fn ($a, $b): int => [$a->createdAt, $a->seq] <=> [$b->createdAt, $b->seq]);
         $store = $this->store;
 
@@ -113,8 +112,8 @@ trait OrganizationOperations
         $status = self::enumParam($ctx, 'status', self::INVITATION_STATUSES);
         $now = $this->now();
         $items = array_values(array_filter(
-            $this->store->invitations,
-            static fn ($i): bool => $i->orgId === $me->orgId && ($status === null || Views::invitationStatus($i, $now) === $status),
+            $this->store->invitations->where('orgId', $me->orgId),
+            static fn ($i): bool => $status === null || Views::invitationStatus($i, $now) === $status,
         ));
         usort($items, static fn ($a, $b): int => [$b->createdAt, $b->seq] <=> [$a->createdAt, $a->seq]);
 
@@ -149,8 +148,8 @@ trait OrganizationOperations
         $now = $this->now();
 
         return array_values(array_filter(
-            $this->store->invitations,
-            static fn ($i): bool => $i->email === $email && Views::invitationStatus($i, $now) === 'pending',
+            $this->store->invitations->where('email', $email),
+            static fn ($i): bool => Views::invitationStatus($i, $now) === 'pending',
         ));
     }
 
@@ -196,7 +195,11 @@ trait OrganizationOperations
 
     private function owners(string $orgId): int
     {
-        return count(array_filter($this->store->memberships, static fn ($m): bool => $m->orgId === $orgId && $m->role === 'owner'));
+        // Two owners demoting each other at once must not both pass (write skew): take the
+        // organization's lock before counting (ADR 0009; a no-op under the SQLite snapshot lock).
+        $this->store->orgs->lock($orgId);
+
+        return count(array_filter($this->store->memberships->where('orgId', $orgId), static fn ($m): bool => $m->role === 'owner'));
     }
 
     /** @param  array<string, string>  $p */

@@ -30,6 +30,8 @@
 
 - Amended by ADR 0008 (2026-12-17): the compose stack (D2) shipped `lockForUpdate()` on the single snapshot row at READ COMMITTED, not the per-event row lock; the event-row design stays the proposal for the relational slice (needs-miguel).
 
+- Amended by ADR 0009 (2026-12-21): on MySQL the state is one table per collection; write units lock the event row (`lockForUpdate()` at READ COMMITTED), bookings are read from `aforo_bookings` (its `active_key` index guards real rows), other rows carry a version checked on write, TTL indexes back `aforo:prune`. The SQLite snapshot is unchanged.
+
 ## Review
 - Aceptado el 2026-11-30 por el revisor agente (Claude Code, revisión delegada por Miguel; v1.0.1).
 - Checked: `SnapshotRepository` opens `BEGIN IMMEDIATE` with `busy_timeout` 30 s; the default `sqlite` connection in `config/database.php` stays `DEFERRED` and is not used for state. The MySQL part remains a design for docker phase D2.

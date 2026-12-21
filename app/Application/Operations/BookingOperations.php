@@ -224,8 +224,8 @@ trait BookingOperations
         $status = self::enumParam($ctx, 'status', self::BOOKING_STATUSES);
         $user = $ctx->user();
         $items = array_values(array_filter(
-            $this->store->bookings,
-            static fn ($b): bool => $b->orgId === $me->orgId && $b->userId === $user && ($status === null || $b->status === $status),
+            $this->store->bookings->where('userId', $user),
+            static fn ($b): bool => $b->orgId === $me->orgId && ($status === null || $b->status === $status),
         ));
         usort($items, static fn ($a, $b): int => [$b->createdAt, $b->seq] <=> [$a->createdAt, $a->seq]);
         $store = $this->store;

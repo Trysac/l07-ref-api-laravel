@@ -7,6 +7,7 @@ namespace App\Infrastructure\Persistence;
 use App\Application\Metrics;
 use App\Application\Model;
 use App\Application\Store;
+use App\Application\Table;
 use Closure;
 use DateTimeImmutable;
 use PDO;
@@ -23,9 +24,10 @@ use Throwable;
 final class SnapshotRepository implements StateRepository
 {
     /** Every class a snapshot may hold; anything else decodes inert (no gadget chains). */
-    private const ALLOWED = [
+    public const ALLOWED = [
         AppState::class,
         Store::class,
+        Table::class,
         Metrics::class,
         Model\AuditEntry::class,
         Model\Booking::class,
@@ -76,7 +78,7 @@ final class SnapshotRepository implements StateRepository
      * @param  Closure(?AppState): array{0: AppState, 1: T}  $work
      * @return T
      */
-    public function transaction(Closure $work): mixed
+    public function transaction(Closure $work, bool $readOnly = false): mixed
     {
         if ($this->inMemory()) {
             [$state, $result] = $work(self::decode(self::$memory));
@@ -131,6 +133,12 @@ final class SnapshotRepository implements StateRepository
         $this->prepare();
 
         return $pdo;
+    }
+
+    /** One stored entry of a MySQL table (ADR 0009), with the same class allow-list. */
+    public static function decodeValue(string $raw): mixed
+    {
+        return unserialize($raw, ['allowed_classes' => self::ALLOWED]);
     }
 
     public static function decode(?string $raw): ?AppState
