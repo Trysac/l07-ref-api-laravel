@@ -47,6 +47,8 @@ docker compose -p l07-aforo --profile bench --profile full down -v  # teardown
 
 ## D2 — MySQL 8.4 (ADR 0008)
 
+> Update 2026-12-21: superseded by the relational store; see "Wave 2" below for the figures before and after.
+
 - `MysqlSnapshotRepository`: READ COMMITTED (connection `isolation_level`), `lockForUpdate()` on the snapshot
   row, `aforo_bookings` mirror with the stored generated column `active_key` and its UNIQUE index, 3 attempts on
   deadlock or lock-wait timeout, counted in `aforo_db_retries_total`. MySQL runs with `--skip-log-bin` (E008).
@@ -90,6 +92,8 @@ the replacer). 61 imported URLs, 9 min 6 s. **0 High**, 1 Medium, 1 Low; FAIL 0,
   non-storable content.
 
 ## D4 — Octane (FrankenPHP) vs PHP-FPM + nginx
+
+> Update 2026-12-21: superseded by the relational store; see "Wave 2" below for the figures before and after.
 
 `bench/k6-read.js` (same profile as L04): constant arrival rate for 20 s, authenticated list of one
 organization's events with one owner token (the per-user quota answers most requests 429; every request
@@ -142,6 +146,8 @@ the caller's span. Only the HTTP server span exists (no SQL spans): `OtlpTraceEx
 OTLP/HTTP JSON exporter, no SDK. The `vhs` recording of `docker compose up` was **skipped** (optional).
 
 ## D6 — k6 race against MySQL
+
+> Update 2026-12-21: superseded by the relational store; see "Wave 2" below for the figures before and after.
 
 `conformance/k6/race.js` of the pinned spec (300 VUs, one booking each, 50 seats, waitlist): **seatsTaken 50,
 waitlistTaken 25 (exact), 0 server errors**; but 57 of 300 requests hit k6's 60 s client timeout (median
@@ -238,7 +244,16 @@ Schemathesis 23,975 generated cases in **1,153.5 s** (19.2 min; the snapshot des
   `aforo_invitations_by_email` key `org|email` is up to 291 characters, the row key allowed 255. A forward
   migration widens every row key to 512. Pest test with a 254-character e-mail.
 
-Run 2 (after the fixes): pending at this commit.
+Run 2 (image rebuilt from e38f948 with both fixes, 21:57-22:19, RAM 43-44 %): **379 passed, 0 failed**
+(acceptance 63, security 148, webhooks 6, race 5, contract 51, newman 106); Schemathesis 23,954 generated
+cases, all passed, **1,171 s** (19.5 min); 25,712 requests; 0 DB reruns; 0 error log lines in the API.
+Same total as the SQLite e2e evidence of v1.0.1 (379/379, `evidence/2026-11-30`).
+
+### Decision
+
+Keep ADR 0009: every measured figure is better on the same images and similar host load (race p95 19.1 s →
+5.0 s; max RPS ~24 → ~68-71 Octane / ~60 FPM; p99 < 250 ms up to 20/s → 50/s; the full profile finishes on
+MySQL, 379/379). The bigger follow-ups are listed in STATE.md "Next step".
 
 ## Teardown
 

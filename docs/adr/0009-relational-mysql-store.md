@@ -1,6 +1,6 @@
 # ADR-0009: Relational MySQL store: one table per collection, event-row lock, versioned rows
 
-- Status: Proposed (2026-12-21); measurements pending, see "Measured" below
+- Status: Accepted (2026-12-21) after the measurements below
 - Date: 2026-12-21
 - Amends: ADR 0008 (MySQL snapshot store) and, on MySQL, ADR 0001, ADR 0002 and ADR 0006
 - Decided by: Miguel gave the green light for proposal P1 (wave 2, 2026-12-21)
@@ -49,19 +49,35 @@
 - `aforo:prepare` runs the migration and, once, imports an ADR 0008 snapshot row into the tables (the
   old row stays for rollback). Test-mode reset empties the tables and writes the seed.
 - `aforo:prune` (and the worker every minute) deletes by range on the TTL indexes.
+- A key written without being read first (e.g. revoking a token family twice) is inserted; on a
+  duplicate key the unit looks those keys up in one query and updates the existing rows (E012). Row
+  keys are `VARCHAR(512)`: `org|email` reaches 291 characters (E013).
 
 ## Consequences
 - + No global lock: throughput and latency no longer depend on the size of the whole state.
 - + The `active_key` index guards real reads (bookings are read from `aforo_bookings`).
 - − Two persistence paths (snapshot for SQLite, rows for MySQL) behind one `Table` API; the MySQL path
-  is covered by the `requires-docker` Pest group (10 tests) and the conformance suite on compose.
+  is covered by the `requires-docker` Pest group (12 tests) and the conformance suite on compose.
 - − Optimistic rows can be rerun under contention; rate-limit rows of one user serialize that user's
   requests (by design of a per-user quota).
 - − Rows hold serialized PHP objects, not one column per field: SQL reporting needs PHP to decode.
 
 ## Measured
-To be filled in by the D4 bench, the k6 race and the full conformance profile on the same images and
-host conditions as the 2026-12-17 baseline (docs/docker-phase.md, "Wave 2").
+Same Alpine images and limits (2 CPU, 512 MB per runtime, MySQL 8.4.13), each timed run alone under the
+conformance lock; the snapshot image was rebuilt from 3e56bb8 and measured again the same evening
+(full tables in docs/docker-phase.md, "Wave 2").
+
+| Measure | Snapshot (ADR 0008) | Relational (this ADR) |
+|---|---|---|
+| k6 race, 300 clients / 50 seats: p95 / max | 19.09 s / 20.3 s (today; 18.4 s / 19.5 s on 12-17) | 4.99 s / 5.21 s |
+| k6 race throughput | 14.4 req/s | 50.3 req/s |
+| D4 max RPS, Octane / FPM | ~24 / ~24 | ~68-71 / ~60 |
+| D4 highest rate with p99 < 250 ms | 20 req/s | 50 req/s (both runtimes) |
+| Full conformance profile on MySQL | contract layer never finished (46 min, E007; 28 min cap, E010) | 379/379, contract layer 19.5 min |
+| Peak RSS: API / MySQL | 165 MiB / 489 MiB | 125-149 MiB / 470-508 MiB |
+
+The first full run found two defects of this store (E012, E013), fixed in e38f948 before run 2.
+Decision: keep.
 
 ## Revisit when
 - A second consumer needs SQL access to every field (then move hot fields to real columns).
