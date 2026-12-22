@@ -36,6 +36,9 @@ final class MysqlTable extends Table
     /** @var array<string, true> "property=value" queries already answered from the database */
     private array $complete = [];
 
+    /** @var array<string, true> keys put without this unit knowing whether the row exists */
+    private array $blind = [];
+
     private bool $loadedAll = false;
 
     private bool $cleared = false;
@@ -78,10 +81,17 @@ final class MysqlTable extends Table
         if (isset($this->entries[$key])) {
             $this->entries[$key]['value'] = $value;
             $this->entries[$key]['gone'] = false;
+            if ($this->entries[$key]['ver'] === -1) {
+                $this->entries[$key]['ver'] = null;
+                $this->blind[$key] = true;
+            }
 
             return;
         }
         $this->entries[$key] = ['value' => $value, 'ver' => null, 'raw' => null, 'locked' => false, 'gone' => false];
+        if (! $this->cleared && ! $this->loadedAll) {
+            $this->blind[$key] = true; // written without reading: it may already exist
+        }
     }
 
     public function remove(string $key): void
@@ -156,6 +166,7 @@ final class MysqlTable extends Table
         $this->entries = [];
         $this->missing = [];
         $this->complete = [];
+        $this->blind = [];
     }
 
     /** TTL delete on the indexed column (docker phase D7). */
@@ -206,7 +217,6 @@ final class MysqlTable extends Table
         if ($this->cleared) {
             $this->db->table($this->table)->delete();
         }
-        $inserts = [];
         try {
             foreach ($this->entries as $key => $entry) {
                 $key = (string) $key;
@@ -218,36 +228,82 @@ final class MysqlTable extends Table
                     if ($query->delete() !== 1 && $entry['ver'] >= 0) {
                         throw new ConcurrencyConflict("{$this->table} {$key} changed before it was deleted");
                     }
+                    $this->entries[$key] = ['ver' => null] + $entry;
                 }
             }
-            foreach ($this->entries as $key => $entry) {
-                $key = (string) $key;
-                if ($entry['gone'] || $entry['ver'] === null) {
-                    continue;
+            try {
+                $this->writeChanges();
+            } catch (QueryException $error) {
+                if (($error->errorInfo[1] ?? null) !== 1062 || $this->blind === []) {
+                    throw $error;
                 }
-                $raw = serialize($entry['value']);
-                if ($raw === $entry['raw']) {
-                    continue;
-                }
-                $updated = $this->db->table($this->table)->where('id', $key)->where('ver', $entry['ver'])
-                    ->update(['ver' => $entry['ver'] + 1, 'body' => $raw] + $this->columnValues($entry['value']));
-                if ($updated !== 1) {
-                    throw new ConcurrencyConflict("{$this->table} {$key} changed since it was read");
-                }
-            }
-            foreach ($this->entries as $key => $entry) {
-                if (! $entry['gone'] && $entry['ver'] === null) {
-                    $inserts[] = ['id' => (string) $key, 'ver' => 1, 'body' => serialize($entry['value'])] + $this->columnValues($entry['value']);
-                }
-            }
-            foreach (array_chunk($inserts, 200) as $rows) {
-                $this->db->table($this->table)->insert($rows);
+                // A key put without being read already had a row: update it instead (one query).
+                $this->resolveBlind();
+                $this->writeChanges();
             }
         } catch (QueryException $error) {
             if (($error->errorInfo[1] ?? null) === 1062) {
                 throw new ConcurrencyConflict("{$this->table}: ".$error->getMessage(), $error);
             }
             throw $error;
+        }
+    }
+
+    /** Version-checked updates, then inserts in batches; entries written are marked clean. */
+    private function writeChanges(): void
+    {
+        foreach ($this->entries as $key => $entry) {
+            $key = (string) $key;
+            if ($entry['gone'] || $entry['ver'] === null) {
+                continue;
+            }
+            $raw = serialize($entry['value']);
+            if ($raw === $entry['raw']) {
+                continue;
+            }
+            $updated = $this->db->table($this->table)->where('id', $key)->where('ver', $entry['ver'])
+                ->update(['ver' => $entry['ver'] + 1, 'body' => $raw] + $this->columnValues($entry['value']));
+            if ($updated !== 1) {
+                throw new ConcurrencyConflict("{$this->table} {$key} changed since it was read");
+            }
+            $this->entries[$key] = ['ver' => $entry['ver'] + 1, 'raw' => $raw] + $entry;
+        }
+        $inserts = [];
+        foreach ($this->entries as $key => $entry) {
+            if (! $entry['gone'] && $entry['ver'] === null) {
+                $inserts[(string) $key] = ['id' => (string) $key, 'ver' => 1, 'body' => serialize($entry['value'])] + $this->columnValues($entry['value']);
+            }
+        }
+        foreach (array_chunk($inserts, 200, true) as $rows) {
+            $this->db->table($this->table)->insert(array_values($rows));
+            foreach ($rows as $key => $row) {
+                $entry = $this->entries[(string) $key];
+                $this->entries[(string) $key] = ['ver' => 1, 'raw' => $row['body']] + $entry;
+                unset($this->blind[(string) $key]);
+            }
+        }
+    }
+
+    /**
+     * A key put without being read (e.g. revoking a token family twice) may already have a row:
+     * one query per table finds those rows, which are then updated (version-checked) instead of
+     * inserted. Keys that do not exist stay inserts, so unique keys still settle real races.
+     */
+    private function resolveBlind(): void
+    {
+        $keys = [];
+        foreach (array_keys($this->blind) as $key) {
+            $entry = $this->entries[$key] ?? null;
+            if ($entry !== null && ! $entry['gone'] && $entry['ver'] === null) {
+                $keys[] = (string) $key;
+            }
+        }
+        $this->blind = [];
+        foreach (array_chunk($keys, 500) as $chunk) {
+            foreach ($this->db->table($this->table)->whereIn('id', $chunk)->get(['id', 'ver']) as $row) {
+                $row = (array) $row;
+                $this->entries[(string) $row['id']]['ver'] = (int) $row['ver'];
+            }
         }
     }
 

@@ -174,13 +174,71 @@ plus the missing-row and mirror-drift tests); the stack starts healthy with `cap
 `no-new-privileges` on FrankenPHP (api, worker) and php-fpm (readyz 200 through nginx); MySQL reports
 `innodb_lock_wait_timeout` 5 and `log_bin` 0. Trivy on the rebuilt images: still 0 High/Critical.
 
-## Proposal for Miguel: relational MySQL design (needs-miguel)
+## Wave 2 (2026-12-21): relational MySQL store (ADR 0009, proposal P1 done)
 
-The snapshot store costs ~95 ms per request under one row lock, caps throughput at 21-22 req/s, and left
-57/300 D6 clients past 60 s. Proposal: ADR 0001/0002 as written: Eloquent tables per aggregate,
-`lockForUpdate()` on the event row for booking and cancellation, bookings read from `aforo_bookings`
-(the `active_key` index then guards real reads), TTL columns with indexes for idempotency, refresh tokens
-and audit (D7). Cost: the Application layer moves to repositories (a new slice, shared core with L08).
+Miguel gave the green light for P1. ADR 0009 replaces the single locked snapshot row of ADR 0008 with one
+table per store collection: write units lock the event row at READ COMMITTED, bookings are read from
+`aforo_bookings` (the `active_key` index guards real rows), every other row is version-checked, conflicts
+and deadlocks rerun the unit (at most 5), counters are added after the commit, TTL indexes back
+`aforo:prune`. SQLite (local-lite) keeps the snapshot. Code: 6d2ab18; `requires-docker` Pest **10/10**,
+`make ci` green (Pest 104, Larastan, fast conformance on SQLite **273/273**).
+
+Same images and limits as the 2026-12-17 rerun (Alpine FrankenPHP and php-fpm, `cpus: 2`, `mem_limit: 512m`,
+MySQL 8.4.13 with lock-wait 5 s); every timed run alone under the conformance lock; images rebuilt from
+6d2ab18 (octane 456 MB, fpm 228 MB as listed by `docker image ls`). Windows RAM is given per run (the
+2026-12-17 rerun had 43-45 % used).
+
+### D6 — k6 race (300 clients, 50 seats), before / after
+
+| Run | seats / waitlist / full | 5xx | median | p95 | max | req/s | DB retries |
+|---|---|---|---|---|---|---|---|
+| Snapshot, 2026-12-17 rerun (RAM 43 %) | 50 / 25 / 225 | 0 | 9.2 s | 18.4 s | 19.5 s | 15.1 | 0 |
+| Snapshot, rebuilt from 3e56bb8, 20:33 today (RAM 41 %) | 50 / 25 / 225 | 0 | 9.27 s | 19.09 s | 20.3 s | 14.4 | 0 |
+| **Relational (ADR 0009), 18:49 (RAM ~59 %)** | **50 / 25 / 225** | **0** | **2.73 s** | **4.99 s** | **5.21 s** | **50.3** | **0** |
+
+Relational: the 300 bookings finished in ~5.4 s (k6 `checks` 100 %); every booking still queues on the one
+event row by design (RN-04), at ~17 ms per booking unit instead of ~65 ms. Peak memory: API 146 MiB,
+worker 44 MiB, MySQL 475 MiB.
+
+### D4 — bench (`bench/k6-read.js`, one owner token), before / after
+
+| Target | Snapshot Octane (12-17, RAM 43-45 %) | Snapshot Octane (today, RAM 41-42 %) | Relational Octane (RAM 56-59 %) | Relational FPM (RAM 36-59 %) |
+|---|---|---|---|---|
+| 10/s | 47 / 57 / 72 ms | 10.0/s: 48 / 70 / 85 ms | 10.0/s: 43 / 66 / 79 ms | 10.0/s: 48 / 54 / 58 ms |
+| 15/s | 45 / 69 / 77 ms | 15.0/s: 45 / 69 / 80 ms | 15.0/s: 34 / 45 / 53 ms | 15.0/s: 44 / 48 / 57 ms |
+| 20/s | 47 / 74 / 88 ms | 20.0/s: 47 / 77 / 95 ms | 20.0/s: 37 / 51 / 55 ms | 20.0/s: 44 / 50 / 56 ms |
+| 25/s | 24.2/s: 419 / 687 / 724 ms | 23.9/s: 494 / 924 / 945 ms | 25.0/s: 33 / 38 / 50 ms | 25.0/s: 44 / 50 / 54 ms |
+| 50/s | 24.3/s: 6.1 / 11.1 / 11.5 s | 24.6/s: 6.0 / 10.8 / 11.2 s | 50.0/s: 32 / 37 / 42 ms | 49.9/s: 42 / 49 / 57 ms |
+| 100/s | 24.2/s: 11.5 / 16.5 / 16.5 s | 24.0/s: 11.6 / 16.7 / 16.8 s | 67.0/s: 2.95 / 4.99 / 5.16 s | 60.2/s: 3.64 / 6.54 / 6.65 s |
+| 200/s | not run | 24.6/s: 14.4 / 16.3 / 16.3 s | 68.6/s: 5.74 / 5.88 / 5.90 s | not run |
+| 400/s | not run | not run | 68.0/s: 5.83 / 5.97 / 6.01 s | not run |
+
+- Cells give achieved rate: p50 / p95 / p99 (achieved = target unless stated).
+- Max RPS: snapshot ~24/s for both runtimes (12-17, and again today on the rebuilt snapshot image); **relational ~67-71/s Octane, ~60/s FPM**. Highest
+  rate with p99 < 250 ms: snapshot 20/s; **relational 50/s for both** (100/s saturates). 0 failed requests
+  in every run. Relational Octane was measured twice (RAM 56-59 % and 28-38 %): 67-69/s and 71/s max.
+- What still bounds it: the bench uses one user, whose rate-limit window row is locked by every request of
+  that user (a per-user quota serializes that user by design); a request holds it for ~15 ms. Different
+  users do not share a lock.
+- RSS: Octane API 125-149 MiB; FPM 45-57 MiB + nginx 14-16 MiB; MySQL 470-508 MiB.
+
+### D2 — full conformance profile on MySQL (incl. the Schemathesis contract layer)
+
+Run 1 (relational image at 6d2ab18, test mode, 20:38-20:59, RAM 42 %): **the contract layer finished**:
+Schemathesis 23,975 generated cases in **1,153.5 s** (19.2 min; the snapshot design never finished: stopped at
+46 min in E007, killed at the 28 min cap in E010; SQLite needs ~1,680 s); 25,725 requests counted by
+`/metrics` over the whole profile (~21 req/s during the contract layer, ~18/s at the end). Totals **377 passed,
+2 failed** (acceptance 62/63, security 148/148, webhooks 6/6, race 5/5, contract 50/51, newman 106/106);
+`aforo_db_retries_total{reason="conflict"}` 6. The two failures were real defects of the new store, fixed:
+- `013-auth-logout.hurl`: a second logout of the same token family answered 500 (E012): revoking a family
+  writes its key without reading it first, and the row existed, so the INSERT hit the primary key on every
+  rerun. `MysqlTable` now turns such a blind write into a version-checked update after a duplicate key
+  (one extra query, only on that path). Pest test red before, green after.
+- Schemathesis `POST /orgs/{orgId}/members` with a 251-character e-mail: 500 (E013): the
+  `aforo_invitations_by_email` key `org|email` is up to 291 characters, the row key allowed 255. A forward
+  migration widens every row key to 512. Pest test with a 254-character e-mail.
+
+Run 2 (after the fixes): pending at this commit.
 
 ## Teardown
 

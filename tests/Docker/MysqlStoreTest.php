@@ -227,3 +227,26 @@ it('imports an ADR 0008 snapshot row once and keeps the old row', function () {
         ->and($db->table('aforo_snapshot')->count())->toBe(1)
         ->and($this->runtime->run(fn (Aforo $aforo): string => $aforo->store->bookings['b-old']->status))->toBe('confirmed');
 });
+
+it('writes a key put without reading it even when the row exists (logout twice, E012)', function () {
+    $this->runtime->run(function (Aforo $aforo): void {
+        $aforo->store->revokedFamilies['fam-1'] = true;
+    });
+    $this->runtime->run(function (Aforo $aforo): void {
+        $aforo->store->revokedFamilies['fam-1'] = true; // blind write of an existing row
+        $aforo->store->revokedFamilies['fam-2'] = true;
+    });
+
+    expect($this->db->table('aforo_revoked_families')->orderBy('id')->pluck('id')->all())->toBe(['fam-1', 'fam-2'])
+        ->and(retriesOf($this->runtime, 'conflict'))->toBe(0);
+});
+
+it('stores keys of the longest e-mail the contract allows (254 characters, E013)', function () {
+    $email = str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 61);
+    expect(strlen($email))->toBe(254);
+    $this->runtime->run(function (Aforo $aforo) use ($email): void {
+        $aforo->store->invitationsByEmail['01890000-0000-7000-8000-000000000000|'.$email] = 'inv-1';
+    });
+
+    expect($this->db->table('aforo_invitations_by_email')->count())->toBe(1);
+});
