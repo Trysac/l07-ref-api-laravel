@@ -12,6 +12,7 @@ use App\Infrastructure\Runtime\AforoRuntime;
 use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
 
 /*
  * Relational MySQL store (ADR 0009) against the compose MySQL 8.4.
@@ -249,4 +250,73 @@ it('stores keys of the longest e-mail the contract allows (254 characters, E013)
     });
 
     expect($this->db->table('aforo_invitations_by_email')->count())->toBe(1);
+});
+
+it('keeps the seat counts of the event row equal to its bookings under a race of processes (ADR 0010)', function () {
+    $eventId = $this->runtime->run(function (Aforo $aforo): string {
+        foreach ($aforo->store->events->all() as $event) {
+            if ($aforo->store->eventBookings($event->id) === []) {
+                $event->capacity = 12;
+                $event->waitlistEnabled = true;
+
+                return $event->id;
+            }
+        }
+        throw new RuntimeException('no event without bookings in the seed');
+    });
+    $workers = [];
+    foreach (range(1, 6) as $n) {
+        $process = new Process([PHP_BINARY, __DIR__.'/Support/seat-race-worker.php', $eventId, '10', "p{$n}"]);
+        $process->setTimeout(240);
+        $process->start();
+        $workers[] = $process;
+    }
+    $outcomes = ['confirmed' => 0, 'waitlisted' => 0, 'full' => 0, 'cancelled' => 0];
+    foreach ($workers as $process) {
+        $process->wait();
+        expect($process->getExitCode())->toBe(0, $process->getErrorOutput().$process->getOutput());
+        foreach ((array) json_decode(trim($process->getOutput()), true) as $key => $count) {
+            $outcomes[$key] += (int) $count;
+        }
+    }
+
+    $db = $this->db;
+    $row = $db->table('aforo_events')->where('id', $eventId)->first(['seats_taken', 'waitlist_taken']);
+    $seated = (int) $db->table('aforo_bookings')->where('event_id', $eventId)->whereIn('status', ['confirmed', 'checked_in'])->sum('seats');
+    $waiting = (int) $db->table('aforo_bookings')->where('event_id', $eventId)->where('status', 'waitlisted')->sum('seats');
+    expect(array_sum($outcomes) - $outcomes['cancelled'])->toBe(60)
+        ->and($outcomes['full'])->toBeGreaterThan(0)
+        ->and((int) $row->seats_taken)->toBe($seated)
+        ->and((int) $row->waitlist_taken)->toBe($waiting)
+        ->and($seated)->toBeLessThanOrEqual(12)
+        ->and($waiting)->toBeLessThanOrEqual(6)
+        ->and($seated)->toBe(12); // the last bookings refill every seat a cancel freed
+});
+
+it('lists events with their seat counts from the event rows, without a bookings query (ADR 0010)', function () {
+    [$orgId, $eventId] = $this->runtime->run(function (Aforo $aforo): array {
+        $event = array_values($aforo->store->events->all())[0];
+        $aforo->store->addBooking(bookingFor('count-1', 'confirmed', $event->id, 'u-a'));
+        $aforo->store->addBooking(bookingFor('count-2', 'waitlisted', $event->id, 'u-b'));
+
+        return [$event->orgId, $event->id];
+    });
+    $this->db->enableQueryLog();
+    $this->db->flushQueryLog();
+    $counts = $this->runtime->run(function (Aforo $aforo) use ($orgId): array {
+        $out = [];
+        foreach ($aforo->store->events->where('orgId', $orgId) as $event) {
+            $out[$event->id] = $aforo->store->eventCounters($event->id);
+        }
+
+        return $out;
+    }, true);
+    $bookingQueries = array_filter($this->db->getQueryLog(), static fn (array $q): bool => str_contains($q['query'], 'aforo_bookings'));
+    $this->db->disableQueryLog();
+
+    $seated = (int) $this->db->table('aforo_bookings')->where('event_id', $eventId)->whereIn('status', ['confirmed', 'checked_in'])->sum('seats');
+    $waiting = (int) $this->db->table('aforo_bookings')->where('event_id', $eventId)->where('status', 'waitlisted')->sum('seats');
+    expect($bookingQueries)->toBe([])
+        ->and($counts[$eventId])->toBe([$seated, $waiting])
+        ->and($seated + $waiting)->toBeGreaterThanOrEqual(2);
 });

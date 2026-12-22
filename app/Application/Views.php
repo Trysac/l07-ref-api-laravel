@@ -86,13 +86,7 @@ final class Views
     /** @return array{0: int, 1: int} */
     public static function counters(Store $store, string $eventId): array
     {
-        $pairs = [];
-        foreach ($store->eventBookings($eventId) as $b) {
-            $pairs[] = [$b->status, $b->seats];
-        }
-        $counters = Rules::counters($pairs);
-
-        return [(int) $counters[0], (int) $counters[1]];
+        return $store->eventCounters($eventId);
     }
 
     /** @return array<string, mixed> */

@@ -57,6 +57,8 @@
   `lockForUpdate()` per booking and read bookings from `aforo_bookings` (needs-miguel, STATE.md).
 
 - Amended by ADR 0009 (2026-12-21): on MySQL the state is one table per collection; write units lock the event row (`lockForUpdate()` at READ COMMITTED), bookings are read from `aforo_bookings` (its `active_key` index guards real rows), other rows carry a version checked on write, TTL indexes back `aforo:prune`. The SQLite snapshot is unchanged.
+- Amended by ADR 0011 (2026-12-22): the binary log is on again in `compose.yaml` (7-day expiry); `--skip-log-bin` (E008) is gone.
+- Amended by ADR 0012 (2026-12-22): MySQL and nginx run from small local Dockerfiles over the official images (MySQL without MySQL Shell and gosu, as `mysql`; nginx with the Alpine fixes, as `nginx`); Jaeger left compose.
 
 ## Review
 - 2026-12-17, independent fresh-context reviewer agent (review delegated by Miguel on 2026-12-01).

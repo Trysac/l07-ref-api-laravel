@@ -1,6 +1,8 @@
 # ADR-0009: Relational MySQL store: one table per collection, event-row lock, versioned rows
 
 - Status: Accepted (2026-12-21) after the measurements below
+- Amended by ADR 0010 (2026-12-22): seat counts stored on `aforo_events` (a short limit transaction was measured and rejected).
+- Amended by ADR 0011 (2026-12-22): binary log on; per-field columns decided no (YAGNI).
 - Date: 2026-12-21
 - Amends: ADR 0008 (MySQL snapshot store) and, on MySQL, ADR 0001, ADR 0002 and ADR 0006
 - Decided by: Miguel gave the green light for proposal P1 (wave 2, 2026-12-21)

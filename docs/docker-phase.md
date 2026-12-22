@@ -11,9 +11,9 @@ anything not run says so. Design: ADR 0008.
 | Runtime (Octane, FrankenPHP worker mode) | `dunglas/frankenphp:1.14.2-php8.4-alpine@sha256:31081c3d0c628a22b6cb50a9ec1424aa9e8087d2079a680fc3c214dc7893634a` |
 | Runtime (PHP-FPM, D4 bench) | `php:8.4.29-fpm-alpine3.25@sha256:59e30273cbfe476a1f9aa44a99f5ea7f4b121d1fb5879dad4d0440d331692e58` |
 | Vendor stage | `composer:2.11.4@sha256:513292111b748cce9a7a781a50a2a8d8cdffbb7d846d8c9434fa6ef43068e818` |
-| Edge for FPM (D4 bench) | `nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce` |
-| Database | `mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac` |
-| Traces (profile `full`, D5) | `jaegertracing/jaeger:2.11.0@sha256:b585df1b6299bbbd16bf7c679da30389349736e4b6bc8f4f500142a75bf26ca8` |
+| Edge for FPM (D4 bench) | `nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce` + `apk upgrade`, user `nginx` (`deploy/nginx/Dockerfile`, wave 3, ADR 0012) |
+| Database | `mysql:8.4.13.1@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea` without MySQL Shell and gosu, user `mysql` (`deploy/mysql/Dockerfile`, wave 3, ADR 0012; was `mysql:8.4.13@sha256:2eefa371…`) |
+| Traces (profile `full`, D5) | `jaegertracing/jaeger:2.11.0@sha256:b585df1b6299bbbd16bf7c679da30389349736e4b6bc8f4f500142a75bf26ca8` (removed from compose in wave 3, ADR 0012) |
 | Trivy (D1) | `aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36` |
 | ZAP (D3) | `zaproxy/zap-stable:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c` |
 | k6 (D4, D6) | `grafana/k6:1.8.3@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08` |
@@ -22,12 +22,13 @@ anything not run says so. Design: ADR 0008.
 
 ```sh
 python scripts/compose_secrets.py                                   # deploy/secrets/ (git-ignored, values not printed)
+docker compose --profile bench build mysql nginx                    # hardened MySQL and nginx (ADR 0012)
 docker compose up -d --wait                                         # production-like: mysql, api (Octane), worker
 docker compose -f compose.yaml -f compose.test.yaml up -d --wait    # test mode for conformance
 AFORO_CONFORMANCE_TARGET=http://127.0.0.1:20790 AFORO_CONFORMANCE_RECEIVER_URL=http://host.docker.internal:29101 python scripts/conformance.py
 docker compose -f compose.yaml -f compose.mysql-tests.yaml up -d --wait mysql
 AFORO_TEST_MYSQL_PORT=20793 vendor/bin/pest --group=requires-docker
-docker compose -p l07-aforo --profile bench --profile full down -v  # teardown
+docker compose -p l07-aforo --profile bench down -v                 # teardown
 ```
 
 ## D1 — image
@@ -144,6 +145,8 @@ laptop at 43-45 % system RAM (the earlier run had other stacks at 92-98 %).
 `GET /healthz` with `http.request.method`, `http.route`, `http.response.status_code` and a CHILD_OF reference to
 the caller's span. Only the HTTP server span exists (no SQL spans): `OtlpTraceExporter` is a minimal
 OTLP/HTTP JSON exporter, no SDK. The `vhs` recording of `docker compose up` was **skipped** (optional).
+The Jaeger service and profile `full` left compose in wave 3 (ADR 0012: no Jaeger image without High
+findings); to repeat D5, run any OTLP/HTTP collector on the `aforo` network and set `AFORO_OTLP_ENDPOINT`.
 
 ## D6 — k6 race against MySQL
 
@@ -255,7 +258,62 @@ Keep ADR 0009: every measured figure is better on the same images and similar ho
 5.0 s; max RPS ~24 → ~68-71 Octane / ~60 FPM; p99 < 250 ms up to 20/s → 50/s; the full profile finishes on
 MySQL, 379/379). The bigger follow-ups are listed in STATE.md "Next step".
 
+## Waves 2b and 3 (2026-12-22): seat counts (ADR 0010), binary log (ADR 0011), vulnerability sweep (ADR 0012)
+
+Coordinator scope: the ADR 0009 follow-ups, measured before and after, keeping only what helps; then the
+wave 3 sweep with every vulnerability fixed. Every timed run alone under the conformance lock; Windows RAM
+per run. New bench: `bench/k6-list.js` (20 published events, 120 users with one booking each, each request
+lists the org's events with another user's token).
+
+### Same-session A/B (03:50-04:04, RAM 50-52 %)
+
+Images alternated in one lock hold, two rounds: **before** = rebuilt from fd42647 (ADR 0009); **draft** =
+seat counts + short limit transactions; plus the draft on MySQL without the binary log. All on the
+hardened MySQL image (ADR 0012) with the binary log on unless stated.
+
+| Bench | Before (fd42647) | Draft (both changes) | Draft, binlog off |
+|---|---|---|---|
+| D4 Octane 50/s: p50 / p95 / p99 | 35 / 48 / 61 ms; 35 / 47 / 65 ms | 42 / 55 / 73 ms; 42 / 53 / 65 ms | 37 / 46 / 57 ms; 37 / 44 / 52 ms |
+| D4 Octane 100/s offered: achieved | 66.1 / 66.9 req/s | 61.8 / 60.8 req/s | 62.8 / 62.5 req/s |
+| List 25/s: p50 / p99 | 64 / 102 ms; 60 / 89 ms | 47 / 68 ms; 47 / 67 ms | not run |
+| List 50/s: p50 / p99 (dropped) | 1.62 s / 3.44 s (87); 1.42 s / 2.67 s (66) | 47 / 87 ms (0); 46 / 78 ms (0) | not run |
+
+0 failed requests and 100 % checks in every run. Read:
+- **Seat counts: keep.** Lists stop counting bookings per event: MySQL `Com_select` per list request
+  27.6 → 7.25 (probe of 20 sequential lists, 2026-12-21/22; 7.45 on the final image), and the list
+  bench holds 50 req/s at p99 < 90 ms where the old design saturates.
+- **Short limit transaction: reverted.** It did not raise the single-user ceiling (66-67 → 61-62 req/s)
+  and added ~5-8 ms at 50 req/s; the extra commit costs more than the shorter row lock saves. A
+  cross-evening comparison had suggested a gain (before 43/s at 22:39 under host load, draft 65/s at
+  01:04); the A/B showed it was the host.
+- **Binary log: keep (ADR 0011).** Off vs on, same image: ceiling 62.5-62.8 vs 60.8-61.8 req/s,
+  ~5 ms more at 50 req/s.
+
+### Final images (ADR 0010 seat counts only, binlog on, hardened MySQL and nginx), 05:41-06:10, RAM 47-57 %
+
+| Run | Result |
+|---|---|
+| List 25/s / 50/s | p99 106 / 164 ms, checks 100 %, 0 failed |
+| Probe, 20 sequential lists | 7.45 selects per request |
+| D4 Octane 50/s | 36 / 51 / 83 ms; 100/s offered → 65.2 req/s, p99 5.5 s |
+| D4 FPM + nginx (hardened, user `nginx`) 50/s | 45 / 55 / 61 ms; 100/s → 58.7 req/s; 200/s → 58.3 req/s |
+| k6 race, 300 clients / 50 seats | 50 / 25 / 225 exact, 0 5xx, checks 100 %, median 2.74 s, p95 4.99 s, max 5.21 s, 49.7 req/s |
+| Full conformance on MySQL | **379/379** (acceptance 63, security 148, webhooks 6, race 5, contract 51, newman 106); Schemathesis 23,954 generated, all passed, 1,243.8 s; 25,719 requests; DB reruns: conflict 3; 0 error log lines; `evidence/2026-12-22/conformance-L07.json` |
+| Pest `requires-docker` on the hardened MySQL | 14/14 (60 assertions), run outside the lock at 06:10 |
+
+Peak memory: API 120-153 MiB, worker 43-45 MiB, MySQL 470-519 MiB, FPM 61 MiB, nginx 23 MiB.
+
+Draft-image runs that are not used for decisions (recorded for completeness): 2026-12-22 01:11 full
+conformance 377/379 with two Schemathesis 10 s read timeouts; 02:09-02:46 rerun with an InnoDB
+transaction sampler 379/379 (contract 2,078 s), no transaction older than 4 s (E016).
+
+### Wave 3 vulnerability sweep
+
+Before/after counts and every finding: docs/security-notes.md, "Wave 3 sweep". After: 0 vulnerabilities,
+secrets or misconfigurations in `trivy fs` and in all four images the compose file runs (Octane, FPM,
+MySQL, nginx). Image sizes (`docker image ls`): Octane 458 MB, FPM 230 MB, MySQL 1.11 GB, nginx 104 MB.
+
 ## Teardown
 
-See the end of the session report (STATE.md); `docker compose -p l07-aforo --profile bench --profile full down -v`,
-both built images and the Trivy cache volume removed.
+See the end of the session report (STATE.md); `docker compose -p l07-aforo --profile bench down -v`,
+the built images removed (`l07-aforo`, `l07-aforo-fpm`, `l07-aforo-mysql`, `l07-aforo-nginx`).

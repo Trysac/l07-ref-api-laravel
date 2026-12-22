@@ -39,18 +39,26 @@ final class MysqlTable extends Table
     /** @var array<string, true> keys put without this unit knowing whether the row exists */
     private array $blind = [];
 
+    /** @var array<string, array<string, int>> key => columns kept by the database, not by the entry (ADR 0010) */
+    private array $derivedValues = [];
+
+    /** @var list<mixed> entries this unit inserted, updated or deleted, as last held */
+    private array $written = [];
+
     private bool $loadedAll = false;
 
     private bool $cleared = false;
 
     /**
      * @param  array<string, string|Closure(mixed): (string|int|float|null)>  $columns  column => entry property or extractor
+     * @param  list<string>  $derived  integer columns the repository maintains (read with every row, never written here)
      */
     public function __construct(
         private readonly Connection $db,
         public readonly string $table,
         private readonly array $columns = [],
         private readonly bool $lockReads = false,
+        private readonly array $derived = [],
     ) {
         parent::__construct();
     }
@@ -131,7 +139,7 @@ final class MysqlTable extends Table
         }
         $query = $property.'='.json_encode($value);
         if (! $this->loadedAll && ! $this->cleared && ! isset($this->complete[$query])) {
-            $this->absorb($this->db->table($this->table)->where($column, is_bool($value) ? (int) $value : $value)->get(['id', 'ver', 'body']));
+            $this->absorb($this->db->table($this->table)->where($column, is_bool($value) ? (int) $value : $value)->get($this->selected(true)));
             $this->complete[$query] = true;
         }
         $out = [];
@@ -147,7 +155,7 @@ final class MysqlTable extends Table
     public function all(): array
     {
         if (! $this->loadedAll && ! $this->cleared) {
-            $this->absorb($this->db->table($this->table)->get(['id', 'ver', 'body']));
+            $this->absorb($this->db->table($this->table)->get($this->selected(true)));
             $this->loadedAll = true;
         }
         $out = [];
@@ -167,6 +175,7 @@ final class MysqlTable extends Table
         $this->missing = [];
         $this->complete = [];
         $this->blind = [];
+        $this->derivedValues = [];
     }
 
     /** TTL delete on the indexed column (docker phase D7). */
@@ -214,6 +223,7 @@ final class MysqlTable extends Table
      */
     public function flush(): void
     {
+        $this->written = [];
         if ($this->cleared) {
             $this->db->table($this->table)->delete();
         }
@@ -228,6 +238,7 @@ final class MysqlTable extends Table
                     if ($query->delete() !== 1 && $entry['ver'] >= 0) {
                         throw new ConcurrencyConflict("{$this->table} {$key} changed before it was deleted");
                     }
+                    $this->written[] = $entry['value'];
                     $this->entries[$key] = ['ver' => null] + $entry;
                 }
             }
@@ -266,6 +277,7 @@ final class MysqlTable extends Table
             if ($updated !== 1) {
                 throw new ConcurrencyConflict("{$this->table} {$key} changed since it was read");
             }
+            $this->written[] = $entry['value'];
             $this->entries[$key] = ['ver' => $entry['ver'] + 1, 'raw' => $raw] + $entry;
         }
         $inserts = [];
@@ -279,6 +291,7 @@ final class MysqlTable extends Table
             foreach ($rows as $key => $row) {
                 $entry = $this->entries[(string) $key];
                 $this->entries[(string) $key] = ['ver' => 1, 'raw' => $row['body']] + $entry;
+                $this->written[] = $entry['value'];
                 unset($this->blind[(string) $key]);
             }
         }
@@ -307,6 +320,69 @@ final class MysqlTable extends Table
         }
     }
 
+    /**
+     * Columns the repository keeps for a row this unit read (e.g. an event's seat counts), as of
+     * that read; null when the row was not read or the table keeps none.
+     *
+     * @return array<string, int>|null
+     */
+    public function derived(string $key): ?array
+    {
+        return $this->derivedValues[$key] ?? null;
+    }
+
+    /** Whether this unit holds (read, created or queried) any entry whose property has the value. */
+    public function holds(string $property, string|int|bool $value): bool
+    {
+        if (isset($this->complete[$property.'='.json_encode($value)])) {
+            return true;
+        }
+        foreach ($this->entries as $entry) {
+            if (self::matches($entry['value'], $property, $value)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Distinct values of a property over the entries the last flush wrote.
+     *
+     * @return list<string>
+     */
+    public function writtenValues(string $property): array
+    {
+        $out = [];
+        foreach ($this->written as $value) {
+            $v = is_object($value) ? ($value->{$property} ?? null) : null;
+            if (is_string($v)) {
+                $out[$v] = true;
+            }
+        }
+
+        return array_map('strval', array_keys($out));
+    }
+
+    /** @return list<string> */
+    private function selected(bool $withId = false): array
+    {
+        return [...($withId ? ['id'] : []), 'ver', 'body', ...$this->derived];
+    }
+
+    /** @param  array<string, mixed>  $row */
+    private function keepDerived(string $key, array $row): void
+    {
+        if ($this->derived === []) {
+            return;
+        }
+        $values = [];
+        foreach ($this->derived as $column) {
+            $values[$column] = (int) ($row[$column] ?? 0);
+        }
+        $this->derivedValues[$key] = $values;
+    }
+
     public function columnOf(string $property): ?string
     {
         foreach ($this->columns as $column => $source) {
@@ -324,12 +400,13 @@ final class MysqlTable extends Table
         if ($lock) {
             $query->lockForUpdate();
         }
-        $row = $query->first(['ver', 'body']);
+        $row = $query->first($this->selected());
         if ($row === null) {
             $this->missing[$key] = true;
 
             return null;
         }
+        $this->keepDerived($key, (array) $row);
         $raw = (string) $row->body;
         $value = SnapshotRepository::decodeValue($raw);
         $this->entries[$key] = ['value' => $value, 'ver' => (int) $row->ver, 'raw' => $raw, 'locked' => $lock, 'gone' => false];
@@ -340,10 +417,11 @@ final class MysqlTable extends Table
     /** Takes the lock of a row read without it; another version since the read means a conflict. */
     private function relock(string $key): void
     {
-        $ver = $this->db->table($this->table)->where('id', $key)->lockForUpdate()->value('ver');
-        if ($ver === null || (int) $ver !== $this->entries[$key]['ver']) {
+        $row = $this->db->table($this->table)->where('id', $key)->lockForUpdate()->first(['ver', ...$this->derived]);
+        if ($row === null || (int) $row->ver !== $this->entries[$key]['ver']) {
             throw new ConcurrencyConflict("{$this->table} {$key} changed before it was locked");
         }
+        $this->keepDerived($key, (array) $row); // the locked read is the current count
         $this->entries[$key]['locked'] = true;
     }
 
@@ -358,6 +436,7 @@ final class MysqlTable extends Table
             }
             $raw = (string) $row['body'];
             $this->entries[$key] = ['value' => SnapshotRepository::decodeValue($raw), 'ver' => (int) $row['ver'], 'raw' => $raw, 'locked' => false, 'gone' => false];
+            $this->keepDerived($key, $row);
         }
     }
 

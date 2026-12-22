@@ -17,6 +17,7 @@ use App\Application\Model\RefreshToken;
 use App\Application\Model\User;
 use App\Application\Model\Venue;
 use App\Application\Model\WebhookSubscription;
+use App\Domain\Rules;
 
 /**
  * The whole application state as keyed tables (ADR 0006, ADR 0009). On SQLite it is serialized as
@@ -143,6 +144,28 @@ final class Store
         usort($out, static fn (Booking $a, Booking $b): int => $a->seq <=> $b->seq);
 
         return $out;
+    }
+
+    /**
+     * Seats taken and waitlist seats of an event (RN-04). On MySQL the event row carries both counts,
+     * kept in step by every unit that writes bookings (ADR 0010), so a list of events needs no
+     * bookings query; a unit that holds bookings of the event counts them itself, as SQLite does.
+     *
+     * @return array{0: int, 1: int}
+     */
+    public function eventCounters(string $eventId): array
+    {
+        $stored = $this->events->derived($eventId);
+        if ($stored !== null && ! $this->bookings->holds('eventId', $eventId)) {
+            return [$stored['seats_taken'] ?? 0, $stored['waitlist_taken'] ?? 0];
+        }
+        $pairs = [];
+        foreach ($this->bookings->where('eventId', $eventId) as $b) {
+            $pairs[] = [$b->status, $b->seats];
+        }
+        $counters = Rules::counters($pairs);
+
+        return [(int) $counters[0], (int) $counters[1]];
     }
 
     /**

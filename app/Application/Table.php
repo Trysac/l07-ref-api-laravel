@@ -94,6 +94,23 @@ class Table implements ArrayAccess, Countable, IteratorAggregate
      */
     public function lock(string $key): void {}
 
+    /**
+     * Columns a database keeps for the entry outside the entry itself (ADR 0010: an event's seat
+     * counts), as read in this unit. In memory there are none: callers compute the value.
+     *
+     * @return array<string, int>|null
+     */
+    public function derived(string $key): ?array
+    {
+        return null;
+    }
+
+    /** Whether this unit may have changed entries whose property has the value (memory: always). */
+    public function holds(string $property, string|int|bool $value): bool
+    {
+        return true;
+    }
+
     /** @return array<string, TValue> */
     public function all(): array
     {

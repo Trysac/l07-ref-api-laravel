@@ -8,6 +8,7 @@ use App\Application\Errors\ProblemError;
 use App\Application\Metrics;
 use App\Application\Store;
 use App\Application\Table;
+use App\Domain\Rules;
 use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DetectsConcurrencyErrors;
@@ -148,6 +149,9 @@ final class MysqlStateRepository implements StateRepository
                 assert($table instanceof MysqlTable);
                 $table->flush();
             }
+            $bookings = $state->store->bookings;
+            assert($bookings instanceof MysqlTable);
+            $this->recountSeats($bookings->writtenValues('eventId'));
         } else {
             $this->replaceStore($state->store); // first start or test-mode reset
         }
@@ -200,7 +204,7 @@ final class MysqlStateRepository implements StateRepository
     {
         [$table, $columns] = self::SPEC[$name];
 
-        return new MysqlTable($this->db, $table, $columns, $lockReads);
+        return new MysqlTable($this->db, $table, $columns, $lockReads, $name === 'events' ? ['seats_taken', 'waitlist_taken'] : []);
     }
 
     /** @return MysqlTable<mixed> */
@@ -215,6 +219,35 @@ final class MysqlStateRepository implements StateRepository
         foreach (Store::TABLES as $name) {
             $this->replaceTable($this->table($name, false), $store->{$name})->flush();
         }
+        $this->recountSeats(null);
+    }
+
+    /**
+     * Keeps `aforo_events.seats_taken` / `waitlist_taken` in step with `aforo_bookings` (ADR 0010),
+     * in the unit that wrote the bookings. The event rows are locked first (in id order), so every
+     * unit that changed bookings of an event has committed before the count is taken, and a reader
+     * that locks the event row sees bookings and counts of the same commit.
+     *
+     * @param  list<string>|null  $eventIds  null = every event (reset, import)
+     */
+    private function recountSeats(?array $eventIds): void
+    {
+        if ($eventIds === []) {
+            return;
+        }
+        if ($eventIds !== null) {
+            sort($eventIds, SORT_STRING);
+            $this->db->table('aforo_events')->whereIn('id', $eventIds)->orderBy('id')->lockForUpdate()->pluck('id');
+        }
+        $seated = "'".implode("', '", Rules::SEATED)."'";
+        $where = $eventIds === null ? '' : ' WHERE e.id IN ('.implode(', ', array_fill(0, count($eventIds), '?')).')';
+        $this->db->update(
+            'UPDATE aforo_events e SET'
+            ." seats_taken = (SELECT COALESCE(SUM(b.seats), 0) FROM aforo_bookings b WHERE b.event_id = e.id AND b.status IN ({$seated})),"
+            ." waitlist_taken = (SELECT COALESCE(SUM(b.seats), 0) FROM aforo_bookings b WHERE b.event_id = e.id AND b.status = 'waitlisted')"
+            .$where,
+            $eventIds ?? [],
+        );
     }
 
     /**
