@@ -6,11 +6,11 @@ Código completo y verificado en local (make ci verde: 372 pruebas, conformidad 
 
 ## Falta (Miguel)
 
-- [ ] CI en Linux — ejecutar `make setup && make ci` en una máquina Linux — no hay WSL Ubuntu en el PC principal y no se usa Actions
+- [x] CI en Linux — `make setup && make ci` en verde el 2026-12-22 (Ubuntu 24.04 en WSL2, PHP 8.4.28 con pcov y argon2): 380 pruebas (107 Pest + 273 de conformidad), 0 fallos, 0 omitidas; las de `requires-docker` quedan fuera. Sobre ce7280b la puerta de cobertura fallaba (42,4 % de líneas, mínimo 46) porque el adaptador MySQL solo se ejecuta con Docker y en Windows el paso sale sin medir si falta pcov; con las pruebas nuevas de sedes, eventos y miembros queda en 56,7 % (app/Domain 96,6 %)
 - [ ] Fase Docker D1-D7 (MySQL 8.4, imagen, ZAP, bench Octane vs FPM, carrera MySQL, estado acotado) — `odd/tasks/docker-phase.md` — requiere la autorización de Docker de Miguel
 - [ ] Revisión independiente pendiente — la lanza la sesión padre; este repo no incluye `docs/review/independent-review-*.md` — la revisión debe venir de un revisor distinto
 - [ ] Preparación de publicación: licencia (MIT o Apache-2.0), reescribir historial o publicar sin historial — ver odd/tasks/public-prep.md P4-P6 — la visibilidad y la licencia son decisión de Miguel (el repo ya es PUBLIC; no se cambió)
-- [ ] Cobertura Pest 46.4 % (objetivo 85 %) y Larastan nivel max (T12, T13) — seguimiento opcional — decisión de alcance de Miguel
+- [ ] Cobertura Pest 56.7 % (objetivo 85 %) y Larastan nivel max (T12, T13) — seguimiento opcional — decisión de alcance de Miguel
 
 Only items that need Miguel. Everything else is done or tracked as a follow-up in `odd/tasks/l07-aforo-api.md`.
 

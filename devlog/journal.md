@@ -56,3 +56,10 @@
 - Final images (05:41-06:10, under the lock): full conformance 379/379 (contract 1,244 s), race exact, D4 Octane 65.2 / FPM 58.7 req/s; then requires-docker Pest 14/14 outside the lock.
 - Rule slip (06:09): the final script took the conformance lock a second time for the requires-docker Pest run, while l02 had been waiting since 05:40 and `as-conformance.next` named l02. On the coordinator's message the lock was released at 06:10:04 (about 30 s held) and Pest was rerun without it. Learned: a Pest docker run is not timed; take the lock only for timed runs, conformance and the ci/commit/push chain, and let `next` go first.
 - 06:30: coordinator rule, the conformance lock is taken only through the FIFO helper (`as-lock.sh`); the pending make ci/commit/push waiter (own mkdir loop, never held the lock) was stopped and requeued through the helper.
+
+## 2026-12-22 · first `make ci` on Linux
+
+- Clean clone of ce7280b on Ubuntu 24.04 (WSL2). First run failed because the locally built PHP had no argon2 (environment, rebuilt).
+- Then the coverage gate failed: 42.4 % lines (min 46.0). The MySQL adapter added since 2026-12-17 only runs with Docker, and the gate
+  is skipped where pcov is missing (E017). Fixed with HTTP feature tests for venues, events and membership: 56.7 %.
+- `.githooks/pre-push` was mode 100644 (git ignored the gate on Linux); now 100755.

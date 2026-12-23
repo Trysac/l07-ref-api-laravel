@@ -9,13 +9,13 @@ Código completo y verificado en local (make ci verde: 372 pruebas, conformidad 
 
 ## Falta (Miguel)
 
-- [ ] CI en Linux — ejecutar `make setup && make ci` en una máquina Linux — no hay WSL Ubuntu en el PC principal y no se usa Actions
+- [x] CI en Linux — `make setup && make ci` en verde el 2026-12-22 (Ubuntu 24.04 en WSL2, PHP 8.4.28 con pcov y argon2): 380 pruebas (107 Pest + 273 de conformidad), 0 fallos, 0 omitidas; las de `requires-docker` quedan fuera. Sobre ce7280b la puerta de cobertura fallaba (42,4 % de líneas, mínimo 46) porque el adaptador MySQL solo se ejecuta con Docker y en Windows el paso sale sin medir si falta pcov; con las pruebas nuevas de sedes, eventos y miembros queda en 56,7 % (app/Domain 96,6 %)
 - [x] Fase Docker D1-D7 ejecutada el 2026-12-17 (docs/docker-phase.md). Pendiente:
   - [x] P1 diseño relacional de MySQL (ADR 0009, luz verde de Miguel, 2026-12-21): tabla por colección, bloqueo de la fila del evento, filas versionadas, índices TTL, READ COMMITTED y reintentos acotados. Antes/después en las mismas imágenes: carrera k6 p95 19,1 s → 5,0 s; techo ~24 → ~68-71 req/s (Octane) y ~60 req/s (FPM); p99 < 250 ms hasta 20 → 50 req/s; la capa contract completa (Schemathesis) termina por primera vez en MySQL (19,2 min) y da 379/379 (E012 y E013 corregidos en e38f948).
   - [ ] Compactar el disco de datos de Docker Desktop (no es disperso; el espacio liberado dentro de Docker no vuelve a Windows)
 - [ ] Revisión independiente pendiente — la lanza la sesión padre; este repo no incluye `docs/review/independent-review-*.md` — la revisión debe venir de un revisor distinto
 - [ ] Preparación de publicación: licencia (MIT o Apache-2.0), reescribir historial o publicar sin historial — ver odd/tasks/public-prep.md P4-P6 — la visibilidad y la licencia son decisión de Miguel (el repo ya es PUBLIC; no se cambió)
-- [ ] Cobertura Pest 46.4 % (objetivo 85 %) y Larastan nivel max (T12, T13) — seguimiento opcional — decisión de alcance de Miguel
+- [ ] Cobertura Pest 56.7 % (objetivo 85 %) y Larastan nivel max (T12, T13) — seguimiento opcional — decisión de alcance de Miguel
 
 ## Blocked
 none
@@ -41,8 +41,8 @@ none
 ## Next step
 - Follow-ups of ADR 0009, all decided on 2026-12-22: seat-count columns and short limit transactions done (ADR 0010); binary log on (ADR 0011); per-field columns no, YAGNI (ADR 0011, revisit when SQL reporting or a second consumer appears).
 - Jaeger left compose (ADR 0012): add it back when a Jaeger release has no High findings.
-- Follow-ups any agent can take: T12 (Larastan level max), T13 (Pest coverage 46.4 % → 85 %).
-- Evidence: coverage 46.4 % lines, 96.6 % app/Domain with pcov 1.0.12 (`evidence/2026-11-30/coverage-L07.md`);
+- Follow-ups any agent can take: T12 (Larastan level max), T13 (Pest coverage 56.7 % → 85 %).
+- Evidence: coverage 56.7 % lines on Linux on 2026-12-22; earlier 46.4 % lines, 96.6 % app/Domain with pcov 1.0.12 (`evidence/2026-11-30/coverage-L07.md`);
   ADRs 0001-0007 accepted (agent review, v1.0.1); e2e full 379/379 (`evidence/2026-11-30/conformance-L07.json`).
 - CI log: runs go to git-ignored `devlog/ci.pending.jsonl`, consolidated into `devlog/ci.jsonl` by the pre-commit hook.
 
