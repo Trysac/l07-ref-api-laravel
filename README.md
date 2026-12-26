@@ -2,9 +2,9 @@
 
 [Español](README.es.md)
 
-> **Related repositories.** The contract and its conformance suite live in [r1-aforo-spec](https://github.com/Trysac/r1-aforo-spec),
-> which lists the other Aforo implementations. Those repositories are pending publication: links to
-> them may return 404 until they are public.
+> **The contract is not public yet.** It lives with its conformance suite in `r1-aforo-spec`, a private
+> repository for now: links to it return 404, and the commands that download it (`make setup`, the conformance
+> profiles) only work for its owner. The results below come from local runs, with their evidence in this repository.
 
 ![conformance](https://img.shields.io/badge/aforo%20conformance%20fast-273%2F273-brightgreen)
 ![php](https://img.shields.io/badge/php-8.4-777bb4)
@@ -23,9 +23,9 @@ Pest arch tests guard, and one front controller routes every request from the Op
 |---|---|---|
 | Conformance, fast profile (acceptance, security, webhooks, race) | **273/273** | `devlog/ci.jsonl` |
 | Conformance, full profile (acceptance, security, webhooks, race with 300 clients on 50 seats, Schemathesis with 500 examples per operation, Newman) | **379/379** | [`evidence/2026-11-30/conformance-L07.json`](evidence/2026-11-30/conformance-L07.json) |
-| Pest: unit, feature and arch suites | 99 / 99 (368 assertions) | `make test` |
+| Pest: unit, feature and arch suites | 107 / 107 | `make test` |
 | Larastan level 8 · Pint · Composer audit · gitleaks | 0 errors · clean · 0 advisories · 0 leaks | `make ci` |
-| Line coverage (Pest, pcov) | 46.4 % lines · 96.6 % `app/Domain` (gate 46 % / 90 %) | `evidence/2026-11-30/coverage-L07.md` |
+| Line coverage (Pest, pcov) | 56.7 % lines · 96.6 % `app/Domain` (gate 46 % / 90 %), 2026-12-22 on Linux | `make ci` |
 
 ## Start in 3 commands
 
@@ -62,10 +62,11 @@ flowchart LR
   (`Clock`, `IdGenerator`, `TokenIssuer`, `PasswordHasher`, `UrlPolicy`, ...). Pest arch tests fail
   the build if `app/Domain` uses Illuminate, Laravel or Firebase, or if `app/Application` uses the HTTP layer,
   `app/Infrastructure`, `Illuminate\Http` or facades.
-- Every request and every outbox step is one `BEGIN IMMEDIATE` transaction over one serialized
+- In local-lite, every request and every outbox step is one `BEGIN IMMEDIATE` transaction over one serialized
   state row, so read-decide-write is linearizable and the 300-client race holds by construction
-  ([ADR 0006](docs/adr/0006-snapshot-state-and-outbox-worker.md)). The MySQL 8.4 design with
-  `lockForUpdate` ([ADR 0001](docs/adr/0001-pessimistic-lock-read-committed.md)) waits for the Docker phase.
+  ([ADR 0006](docs/adr/0006-snapshot-state-and-outbox-worker.md)). The Docker profile runs on
+  MySQL 8.4 with one table per collection and a lock on the event row ([ADR 0009](docs/adr/0009-relational-mysql-store.md));
+  the full conformance profile passed there too, 379/379 on 2026-12-22 ([`evidence/`](evidence/2026-12-22/conformance-L07.json)).
 - Errors are RFC 9457 problem details in English or Spanish (`Accept-Language`); every response
   carries `X-Request-Id`, `traceparent` and `X-Content-Type-Options: nosniff`.
 

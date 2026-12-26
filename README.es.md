@@ -2,9 +2,9 @@
 
 [English](README.md)
 
-> **Repos relacionados.** El contrato y su suite de conformidad viven en [r1-aforo-spec](https://github.com/Trysac/r1-aforo-spec),
-> que lista las demás implementaciones de Aforo. Esos repos están pendientes de publicar: sus enlaces
-> pueden dar 404 hasta que sean públicos.
+> **El contrato aún no es público.** Vive con su suite de conformidad en `r1-aforo-spec`, por ahora un repositorio
+> privado: sus enlaces dan 404, y los comandos que lo descargan (`make setup`, los perfiles de conformidad) solo
+> le funcionan al dueño. Los resultados de abajo salen de corridas locales, con su evidencia en este repositorio.
 
 ![conformance](https://img.shields.io/badge/aforo%20conformance%20fast-273%2F273-brightgreen)
 ![php](https://img.shields.io/badge/php-8.4-777bb4)
@@ -23,9 +23,9 @@ enruta cada petición a partir del documento OpenAPI.
 | Comprobación | Resultado | Evidencia |
 |---|---|---|
 | Conformidad, perfil rápido (aceptación, seguridad, webhooks, carrera) | **273/273** | `devlog/ci.jsonl` |
-| Pest: suites unitaria, de funcionalidad y de arquitectura | 99 / 99 (368 aserciones) | `make test` |
+| Pest: suites unitaria, de funcionalidad y de arquitectura | 107 / 107 | `make test` |
 | Larastan nivel 8 · Pint · Composer audit · gitleaks | 0 errores · limpio · 0 avisos · 0 fugas | `make ci` |
-| Cobertura de líneas (Pest, pcov) | 46,4 % líneas · 96,6 % `app/Domain` (umbral 46 % / 90 %) | `evidence/2026-11-30/coverage-L07.md` |
+| Cobertura de líneas (Pest, pcov) | 56,7 % líneas · 96,6 % `app/Domain` (umbral 46 % / 90 %), 2026-12-22 en Linux | `make ci` |
 
 ## Arranque en 3 comandos
 
@@ -62,11 +62,12 @@ flowchart LR
   (`Clock`, `IdGenerator`, `TokenIssuer`, `PasswordHasher`, `UrlPolicy`, ...). Los tests de
   arquitectura de Pest rompen el build si `app/Domain` usa Illuminate, Laravel o Firebase, o si
   `app/Application` usa la capa HTTP, `app/Infrastructure`, `Illuminate\Http` o facades.
-- Cada petición y cada paso del outbox es una transacción `BEGIN IMMEDIATE` sobre una sola fila de
+- En local-lite, cada petición y cada paso del outbox es una transacción `BEGIN IMMEDIATE` sobre una sola fila de
   estado serializada, así que leer-decidir-escribir es linealizable y la carrera de 300 clientes se
-  cumple por construcción ([ADR 0006](docs/adr/0006-snapshot-state-and-outbox-worker.md)). El diseño
-  MySQL 8.4 con `lockForUpdate` ([ADR 0001](docs/adr/0001-pessimistic-lock-read-committed.md)) espera
-  a la fase Docker.
+  cumple por construcción ([ADR 0006](docs/adr/0006-snapshot-state-and-outbox-worker.md)). El
+  perfil Docker corre sobre MySQL 8.4, con una tabla por colección y bloqueo de la fila del evento
+  ([ADR 0009](docs/adr/0009-relational-mysql-store.md)); el perfil completo también pasó ahí, 379/379 el
+  2026-12-22 ([`evidence/`](evidence/2026-12-22/conformance-L07.json)).
 - Los errores son problem details RFC 9457 en inglés o español (`Accept-Language`); toda respuesta
   lleva `X-Request-Id`, `traceparent` y `X-Content-Type-Options: nosniff`.
 
